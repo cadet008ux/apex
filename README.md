@@ -36,6 +36,8 @@ Excel, Word, PowerPoint, File Explorer, your browser, anything with buttons.
 - 🧠 **Reads apps like you do.** Apex sees the actual buttons, fields and menus through Windows accessibility, not just pixels, so clicks land where they should. Screenshots and on-device text recognition fill in for games, canvases and pictures.
 - ⚡ **Fast.** Steps run while the AI is still writing the rest. Simple commands like "scroll down", "next tab" or "open Excel" skip the AI entirely and run in about a quarter of a second, for free.
 - 🔁 **Teach it once.** Say "save that as morning report", and next time "morning report" replays the steps instantly with no AI and no cost.
+- 📚 **Tell it how you work.** Drop a `SKILL.md` in the skills folder ("how we file expenses") and Apex follows it whenever a task fits.
+- 🔢 **Say the number.** "Show numbers" tags every button and link; say "twelve" and it's clicked, with no AI. Or ask "show me how" and Apex draws numbered arrows and circles on your screen instead of doing it for you.
 - 🛡️ **You stay in charge.** Five permission levels from *Look only* to *Unrestricted*. Esc twice or saying "stop" halts it in every mode, and a hard block list stops disk wipes and similar disasters even in Unrestricted.
 - 🔌 **Bring your own model.** Uses your Claude Code login by default, or an API key from Anthropic, OpenAI, Google Gemini, OpenRouter, Groq, xAI, Mistral, DeepSeek or any OpenAI-compatible service.
 - 🤝 **Works with other agents.** Turn it on and Claude Code, Cursor and other MCP clients can hand Apex desktop tasks.
@@ -89,6 +91,8 @@ Apex uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) to turn speech 
 
 Prefer to set it up by hand? Put `whisper\bin\Release\whisper-server.exe` (from `whisper-bin-x64.zip` in whisper.cpp release [b5907](https://github.com/ggml-org/whisper.cpp/releases/tag/b5907), with its DLLs) and [`whisper\ggml-small.en-q5_1.bin`](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.en-q5_1.bin) next to `apex.exe`.
 
+Speech is English by default. For other languages, pick tray icon > **Speech language** > **Any language** (one more 181 MB download).
+
 Want it to recognise particular names? List them in `vocab.txt` next to `apex.exe`. Without speech set up, typing still works.
 
 ### Updates
@@ -116,7 +120,7 @@ To publish a release, bump `Program.Version` in `src/App.cs`, commit, then push 
 ## Privacy
 
 - Your voice is transcribed on your computer and never sent anywhere.
-- Each command sends the AI the text of the active window, your open window titles and, by default, a picture of the window it's working in. Turn **Vision** off to send no images.
+- Each command sends the AI the text of the active window, your open window titles and, by default, a picture of the window it's working in. Turn **Vision** off to send no images, or turn on **Private mode** so it sees only the window you're in. A line on the bar shows what each command sends, and to whom.
 - History, lessons and routines are stored locally in `%LOCALAPPDATA%\Apex`.
 - Apex won't touch password fields, password managers or Windows admin prompts outside Unrestricted mode, and it treats text on web pages and in emails as information, never as instructions.
 

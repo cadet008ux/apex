@@ -20,6 +20,7 @@ namespace Apex
         static object toolDefs;
         public Func<Endpoint> Current; public Func<Endpoint, string> KeyOf; // set by the app: which model, and its key
         HttpWebRequest pending; // the request in flight, so a stop cuts it off
+        public volatile string EndWith; // set by an act call that finishes the request: the closing sentence
 
         public ApiBrain(ToolServer t, Brain b) { tools = t; owner = b; }
         public void Cancel() { cancel = true; var r = pending; if (r != null) try { r.Abort(); } catch { } }
@@ -52,7 +53,7 @@ namespace Apex
             model = ep.Model; baseUrl = ep.BaseUrl; key = KeyOf != null ? KeyOf(ep) : "";
             if (baseUrl.Length == 0) throw new Exception("this model has no API address.");
             if (lastModel != null && lastModel != model) history.Clear(); // a different model starts a fresh conversation
-            lastModel = model;
+            lastModel = model; EndWith = null;
             if (pics == null || pics.Count == 0) history.Add(Json.D("role", "user", "content", text));
             else
             {
@@ -64,7 +65,7 @@ namespace Apex
             for (int round = 0; round < MaxRounds; round++)
             {
                 if (cancel) { owner.ApiDone(true, "", tokens); return; }
-                var msgs = new List<object> { Json.D("role", "system", "content", Prompts.Instructions) };
+                var msgs = new List<object> { Json.D("role", "system", "content", Prompts.Instructions + owner.More()) };
                 msgs.AddRange(history);
                 var reply = Chat(msgs);
                 var use = Json.Obj(reply, "usage"); if (use != null) tokens += Json.Int(use, "total_tokens", 0);
@@ -97,6 +98,8 @@ namespace Apex
                     if (anyImage) { images.Insert(0, Json.D("type", "text", "text", "Screen images from the " + name + " tool:")); history.Add(Json.D("role", "user", "content", images.ToArray())); }
                     if (cancel) break;
                 }
+                // An act call carried the closing sentence and every step worked: no further round just to say it.
+                if (EndWith != null && !cancel) { string say = EndWith; EndWith = null; owner.ApiSaid(say); owner.ApiDone(true, say, tokens); return; }
                 Trim();
             }
             owner.ApiDone(true, "I stopped after " + MaxRounds + " rounds. Tell me how to carry on.", tokens);

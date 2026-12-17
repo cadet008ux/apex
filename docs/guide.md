@@ -66,6 +66,17 @@ Anything else, or anything said while the AI is working, goes to the AI as usual
 ## Speed
 Steps start the moment the AI finishes writing each one, while it is still writing the rest, so the first click comes a few hundred milliseconds sooner. Tray icon > **Start steps while the AI writes them** turns this off.
 
+A simple command used to take two rounds with the AI: one to do the steps, and one more just to read the result and say "done". Now the AI can send its closing sentence along with the steps. If every step works and the screen changes, Apex ends the turn there and says it, so "click Save" or "pick Cherry" takes about one second instead of three and costs about half. If a step fails, or nothing changes, the AI gets the screen back and carries on as before. It leaves the sentence out when the answer depends on what appears ("what does the total say?").
+
+Each control keeps its number from one reading of the window to the next, so a number the AI remembers from an earlier list still means the same control, never a different one.
+
+Longer tasks are quicker too, because the AI needs fewer rounds:
+
+- Controls that are scrolled out of view (further down a list, a form or a short page) are listed as well, marked "off screen". The AI can read them and click one straight away; Apex scrolls it into view first. Before, it had to scroll a bit, look, and scroll again. On a web page more than about five screens long, only what is on screen is listed, because reading the rest would take seconds.
+- If a control was redrawn between two steps (a calendar after "previous month", a list after a filter), Apex finds it again by its name instead of failing the step.
+- If typed text doesn't show up in the field, the batch stops there, so a Submit or Enter after it isn't pressed on the wrong text.
+- Apex doesn't end the turn early when the AI clicked a spot on a picture (nothing confirms what it hit), or when a dialog or pop-up with buttons like OK and Cancel has just appeared. The AI looks at the result first.
+
 Speech starts being turned into text as soon as you pause for about a third of a second, while you might still go on. If you don't, that text is used and is ready the moment you let go of the key (or the pause ends your turn), instead of half a second or so later. If you go on talking, it's thrown away and the next pause tries again.
 
 Apex times every command: reading the screen, waiting on the AI (when its reply starts, how long it spends writing each batch of steps), and running the steps. Tray icon > **Speed report** shows the last 50 commands in Notepad. The figures are kept in `timings.jsonl` (times and counts only, no words).
@@ -102,6 +113,29 @@ When the AI works out something about an app that will make it quicker next time
 
 At the start of each new conversation, the AI also gets your last five finished commands, from History, so "do that again" and "like last time" still make sense. They're kept in `lessons.json`; tray icon > **Forget saved lessons** clears them.
 
+## Skills
+A skill is your own note on how a kind of task should be done: how you file expenses, how you like slides laid out, which folder reports go in. Tray icon > **Skills** > **Open the skills folder** opens `%LOCALAPPDATA%\Apex\skills` and puts a README and an example there. Add a folder with a `SKILL.md` in it, or drop a `.md` file straight in:
+
+```
+---
+name: expense-report
+description: Filing an expense report in the finance portal
+---
+1. Open https://finance.example.com and click New report.
+2. The cost centre is always 4410.
+3. Attach the receipt from Downloads, then stop and let me check before you submit.
+```
+
+The AI gets each skill's name and one-line description with its instructions, and reads the whole skill only when a task fits it, so skills you aren't using cost almost nothing. Up to 40 skills, 12,000 characters each. Names starting with an underscore are ignored. Skills are read when Apex starts and on New conversation; **Reload skills** does it at once. The permission mode still applies to whatever a skill says, and Apex itself never writes or opens the skills folder: only you do.
+
+## Show numbers
+Say or type "show numbers" and every button, field, link and list item in the window you're in gets a small number. Then say the number ("twelve", "click 7", "double-click 3", "right-click 15") and Apex clicks it at once, with no AI and no cost. "Hide numbers" clears them; so does any other command, moving the window or switching to another one, or 45 seconds without a command. A number said alone is often heard as a word ("for", "to", "ate"), so while numbers are showing those count as 4, 2 and 8. It's also in the tray menu as **Show numbers on this window**. Useful when a button has no name you can say.
+
+The AI can ask for the same thing on its side: a screenshot with each listed control's id drawn beside it, so it can match what it sees in a picture to the control list and click by id instead of guessing a position.
+
+## Showing you how
+Ask "show me how to…" or "where is…" and the AI can draw on your screen instead of doing it for you: an outline, a circle, an arrow or a highlight, each with a short label, and numbered 1, 2, 3 when there are several steps. A single mark stays for 10 seconds, a set of steps for 20, and your next command clears them. They never appear in the pictures the AI gets.
+
 ## Vision
 Normally the AI reads the screen as text: the names of buttons, fields and lists in the active window. That's fast, cheap and precise for clicking, but it can't see pictures, video, games or anything drawn on a canvas. The **Vision** button adds images:
 
@@ -113,6 +147,14 @@ Normally the AI reads the screen as text: the names of buttons, fields and lists
 | Live | Apex also checks the screen about once a second and keeps the frames where something changed. Each command carries the last few changes (up to 20 seconds back) plus the screen now, and each batch of steps returns what changed while it ran. The closest thing to a live view. |
 
 A Steps picture is only as big as the window, about 250 to 800 tokens. Full-screen images cost roughly 1,500 tokens each, so On and Live are slower and use your plan or credit faster. Live frames stay in memory for a minute at most and are only sent with a command. Apex's own bar never appears in them. The setting is remembered.
+
+## Private mode
+Tray icon > **Private mode (the AI sees only the window you're in)**. With it on, the AI is no longer given the titles of your other open windows, and no picture ever shows more than the window it's working in: Vision On and Live send that window, not the whole screen. It can still switch to a window or app you name. The setting is remembered.
+
+While a command is with the AI, a small line under the bar's status says what is going out and to whom, for example "Goes to Anthropic: this window's text, a picture of it after each step, and your other windows' titles". It follows your Vision setting, private mode and the model's provider. Quick commands, numbers and routines don't show it, because nothing leaves your PC.
+
+## Speech language
+Speech is English-only by default, which is the fastest and most accurate for English. Tray icon > **Speech language** > **Any language** downloads a second Whisper model (multilingual `small`, about 181 MB, checked against a fixed checksum) and from then on Whisper works out the language you speak. The AI replies in the language you used. Quick commands, "show numbers" and routine names are still matched in English only.
 
 ## Tray icon
 Apex lives in the system tray (the dot with a microphone). Its colour follows the bar: grey when idle, green while listening, orange while working, amber when it needs you. Click it to show or hide the bar; right-click for the model, permissions, recent commands, voice, the data folder and Quit. While the bar is hidden, a notification pops up when a command finishes, and the bar comes back by itself whenever it needs an answer.
@@ -160,7 +202,7 @@ Other AI tools you run, like Claude Code or Cursor, can hand Apex a task ("open 
 An agent's task runs exactly as if you had typed it, in your permission mode. Anything Apex would ask you, it asks you on the bar, never the agent, so an agent can't approve its own steps. The AI is told the request came from an agent. Agents also get `apex_look` (the active window, read only), `apex_status` and `apex_stop`.
 
 ## Never, in any mode
-A short list is refused even in Unrestricted: typing or opening commands that wipe a disk or the system (`rm -rf /`, `format c:`, `diskpart`, `rd /s /q C:\`, `Remove-Item -Recurse C:\`, `mkfs`, `dd` onto a disk), that run code straight from the internet (`curl … | sh`, `iwr … | iex`), that delete backups or boot settings (`vssadmin delete shadows`, `bcdedit /set`), or that change Apex itself (starting it with switches, its settings, keys, lessons or routines files, or opening its data folder). The list is `Never` near the top of [`src/Desktop.cs`](../src/Desktop.cs). It works on the text Apex types, so it can't catch everything (a command split across several steps, say), but it stops the common ways a mistake becomes a disaster.
+A short list is refused even in Unrestricted: typing or opening commands that wipe a disk or the system (`rm -rf /`, `format c:`, `diskpart`, `rd /s /q C:\`, `Remove-Item -Recurse C:\`, `mkfs`, `dd` onto a disk), that run code straight from the internet (`curl … | sh`, `iwr … | iex`), that delete backups or boot settings (`vssadmin delete shadows`, `bcdedit /set`), or that change Apex itself (starting it with switches, its settings, keys, lessons or routines files, its skills folder, or opening its data folder). The list is `Never` near the top of [`src/Desktop.cs`](../src/Desktop.cs). It works on the text Apex types, so it can't catch everything (a command split across several steps, say), but it stops the common ways a mistake becomes a disaster.
 
 ## Limits outside Unrestricted
 - **Never touches:** password fields, password managers, Windows admin prompts, the Run box, the Claude app.
@@ -173,7 +215,8 @@ The button check works from names, so an unlabelled or oddly named button can sl
 Apex keeps its files in `%LOCALAPPDATA%\Apex` (the tray icon's menu can open it). The files stay on your computer; the parts that go to the AI with your commands are listed below.
 
 - Audio is transcribed locally by Whisper and never leaves your computer.
-- Every command sends the AI the text of the active window, the titles of your open windows and a picture of the window after each batch of steps (Vision Steps, the default; turn Vision off to send none) or the whole screen (On or Live). Close anything you don't want included.
+- Every command sends the AI the text of the active window, the titles of your open windows and a picture of the window after each batch of steps (Vision Steps, the default; turn Vision off to send none) or the whole screen (On or Live). Close anything you don't want included, or turn on Private mode, which leaves out the other windows' titles and keeps every picture to the one window. The line under the bar's status shows what each command sends.
+- `skills\` holds your skills. Their names and descriptions go to the AI with every command; a skill's full text goes only when the AI reads it for a task.
 - `history.json` keeps your last 200 commands and their replies, on your computer only. Clear it from the History panel.
 - `log.txt` keeps timings and step types, not content, and is cleared at each start. Test runs also log the commands and replies.
 - `timings.jsonl` keeps how long each part of each command took, with no words. `lessons.json` keeps the AI's lessons about your apps; they go to the AI with commands for that app. History's last five finished commands go to the AI at the start of each conversation. `routines.json` keeps your saved routines: the steps, the names of the buttons and fields they use, and any text they type. They stay on your computer.

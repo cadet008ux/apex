@@ -56,6 +56,24 @@ namespace Apex
         const string ModelUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en-q5_1.bin";
         const string ModelSha = "bfdff4894dcb76bbf647d56263ea2a96645423f1669176f4844a1bf8e478ad30"; const long ModelSize = 190098681;
         public static string Size { get { return Fetch.Mb(ZipSize + ModelSize); } }
+        public const string EnFile = "ggml-small.en-q5_1.bin";
+        // The same size of model trained on about a hundred languages. Optional: a little less accurate for English.
+        public const string AnyFile = "ggml-small-q5_1.bin";
+        const string AnyUrl = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin";
+        const string AnySha = "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"; const long AnySize = 190085487;
+        public static string AnySizeText { get { return Fetch.Mb(AnySize); } }
+        // The many-language model's full path, next to apex.exe or in the data folder. Null when it isn't downloaded.
+        public static string AnyModel()
+        {
+            foreach (string root in new[] { AppDomain.CurrentDomain.BaseDirectory, Log.Dir }) { string f = Path.Combine(root, "whisper", AnyFile); if (File.Exists(f)) return f; }
+            return null;
+        }
+        public static string InstallAny(Action<double> progress, Func<bool> cancel)
+        {
+            string f = Path.Combine(Log.Dir, "whisper", AnyFile); Log.Write("speech setup: many-language model");
+            Fetch.File_(AnyUrl, f, AnySha, delegate(long n) { progress(n / (double)AnySize); }, cancel);
+            Log.Write("speech setup: many-language model done"); return f;
+        }
 
         // Where the speech files are: next to apex.exe (set up by hand, as before) or in the data folder. Null when neither has them.
         public static string Find()

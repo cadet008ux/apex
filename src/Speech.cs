@@ -109,16 +109,20 @@ namespace Apex
     class Whisper
     {
         int port; string vocab = ""; Process p;
-        public void Start(string root)
+        public bool AnyLanguage; // running the model that understands many languages, and working out which one is spoken
+        // anyModel: the full path of the many-language model, to use it instead of the English one.
+        public void Start(string root, string anyModel = null)
         {
-            string exe = Path.Combine(root, @"whisper\bin\Release\whisper-server.exe"), model = Path.Combine(root, @"whisper\ggml-small.en-q5_1.bin");
+            End();
+            string exe = Path.Combine(root, @"whisper\bin\Release\whisper-server.exe"), model = anyModel ?? Path.Combine(root, @"whisper\" + SpeechSetup.EnFile);
             if (!File.Exists(exe) || !File.Exists(model)) throw new Exception("Speech isn't set up. Use Set up speech in the tray menu, or type.");
             string v = Path.Combine(root, "vocab.txt"); if (File.Exists(v)) vocab = File.ReadAllText(v).Trim();
-            port = Program.FreePort();
-            var i = new ProcessStartInfo(exe, "-m \"" + model + "\" --host 127.0.0.1 --port " + port + " -t 6 -nt -bo 1 -nf");
+            port = Program.FreePort(); AnyLanguage = anyModel != null;
+            var i = new ProcessStartInfo(exe, "-m \"" + model + "\" --host 127.0.0.1 --port " + port + " -t 6 -nt -bo 1 -nf" + (AnyLanguage ? " -l auto" : ""));
             i.UseShellExecute = false; i.CreateNoWindow = true; i.WorkingDirectory = Path.GetDirectoryName(exe);
-            p = Process.Start(i); Native.Tie(p);
+            p = Process.Start(i); Native.Tie(p); Log.Write("speech model " + Path.GetFileName(model));
         }
+        public void End() { var old = p; p = null; if (old != null) try { if (!old.HasExited) old.Kill(); } catch { } }
         public bool WaitReady(int ms)
         {
             var sw = Stopwatch.StartNew();
