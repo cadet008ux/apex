@@ -269,8 +269,8 @@ namespace Apex
             {
                 Check(epoch); if (!Native.SameWindow(Native.GetForegroundWindow(), w)) throw new StepException("Another window took focus after " + i + " characters, so typing stopped.");
                 char c = text[i];
-                if (c == '\t' || c == '\n') { i += Native.Chars(text, i, 1); Pause(60, epoch); cellStart = true; continue; }
-                if (cellStart) { i += Native.Chars(text, i, 1); Pause(120, epoch); cellStart = false; continue; }
+                if (c == '\t' || c == '\n') { i += Native.Chars(text, i, 1); Pause(GridMoveMs, epoch); cellStart = true; continue; }
+                if (cellStart) { i += Native.Chars(text, i, 1); Pause(GridOpenMs, epoch); cellStart = false; continue; }
                 int end = text.IndexOfAny(new[] { '\t', '\n' }, i); if (end < 0) end = text.Length;
                 i += Native.Chars(text, i, Math.Min(32, end - i)); Thread.Sleep(3);
             }
@@ -762,9 +762,18 @@ namespace Apex
             if (x < 0 || y < 0) throw new StepException("Missing coordinates.");
             return new System.Drawing.Point(shotX + (int)(x / shotScale), shotY + (int)(y / shotScale));
         }
+        // Where a listed control is now. A slow app (Excel) can take a minute to answer, so past half a second the place it
+        // had in the newest list is used.
         static System.Drawing.Point Center(Item it)
         {
-            var b = it.El.Current.BoundingRectangle; if (b.IsEmpty || double.IsInfinity(b.X)) throw new StepException("\"" + Clip(it.Name, 50) + "\" is no longer on screen.");
+            var b = it.Box; bool gone = false; object[] got = null;
+            var at = new System.Drawing.Point((int)(b.X + b.Width / 2), (int)(b.Y + b.Height / 2));
+            if (Slow.Ask(WinAt(at), delegate { try { got = new object[] { it.El.Current.BoundingRectangle }; } catch (ElementNotAvailableException) { gone = true; } }, 500, "where a control is"))
+            {
+                if (gone) throw new ElementNotAvailableException();
+                if (got != null) b = (System.Windows.Rect)got[0];
+            }
+            if (b.IsEmpty || double.IsInfinity(b.X)) throw new StepException("\"" + Clip(it.Name, 50) + "\" is no longer on screen.");
             it.Box = b; return new System.Drawing.Point((int)(b.X + b.Width / 2), (int)(b.Y + b.Height / 2));
         }
         // aim: an x,y step that acts there (click, hover, type, the start of a drag) is checked against its label first.
@@ -1069,6 +1078,10 @@ namespace Apex
             Settle(epoch, 300, 4000); return done + (Native.GetForegroundWindow() == before ? " (no new window came forward yet)" : "");
         }
 
+        // Pauses for spreadsheets: after a cell's first key (the cell opens for editing) and after Tab or Enter (moving on).
+        // APEX_GRID_MS="open,move" overrides them, for tuning.
+        static readonly int GridOpenMs = GridMs(0, 30), GridMoveMs = GridMs(1, 15);
+        static int GridMs(int k, int def) { int v; var p = (Environment.GetEnvironmentVariable("APEX_GRID_MS") ?? "").Split(','); return p.Length > k && int.TryParse(p[k], out v) ? v : def; }
         static readonly HashSet<string> Grids = new HashSet<string> { "excel", "et", "scalc", "soffice.bin" }; // spreadsheets
         static string Clean(string s) { return s == null ? "" : Regex.Replace(s, @"\s+", " ").Trim(); }
         public static string Clip(string s, int n) { return s.Length <= n ? s : s.Substring(0, n) + "…"; }

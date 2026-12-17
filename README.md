@@ -44,6 +44,9 @@ Excel, Word, PowerPoint, File Explorer, your browser, anything with buttons.
 
 <table>
 <tr>
+<td colspan="2" align="center"><img src="docs/media/excel-sales-dashboard.gif" width="720" alt="Apex building a sales dashboard with formulas, conditional formatting and a chart in Excel"><br><sub><i>"Build a sales dashboard: a year of monthly sales for coffee, tea and pastries, totals and shares as formulas, dollars, each product's best month highlighted, and a column chart titled 2026 Monthly Sales."</i> · 2 min 40 s, sped up 11×</sub></td>
+</tr>
+<tr>
 <td width="50%" align="center"><img src="docs/media/excel.gif" alt="Monthly budget in Excel"><br><sub><i>"Make a monthly budget with a total row, dollar formatting and a pie chart."</i> · 26 s</sub></td>
 <td width="50%" align="center"><img src="docs/media/word.gif" alt="Bake sale flyer in Word"><br><sub><i>"Make a one-page flyer for a neighborhood bake sale this Saturday."</i> · 50 s</sub></td>
 </tr>
