@@ -8,7 +8,9 @@ whisper/
 bench/work/
 bench/results-*.json
 showcase/work/
-showcase/video/
+showcase/video/*
+!showcase/video/web/
+showcase/video/web/*.webm
 deploy/
 .claude/settings.local.json
 .vercel/
