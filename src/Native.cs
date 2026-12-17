@@ -80,7 +80,9 @@ namespace Apex
                 if (p != pid || h == main || !IsWindowVisible(h)) return true;
                 string c = Class(h); RECT r; GetWindowRect(h, out r);
                 if (r.R - r.L < 20 || r.B - r.T < 12) return true;
-                if (c == "#32768" || c.Contains("Popup") || c.Contains("DropDown") || c == "ComboLBox" || GetWindow(h, 4) == main) list.Add(h);
+                // Owned by any window of the app: Excel's dialogs belong to a hidden second main window, not the visible one.
+                IntPtr owner = GetWindow(h, 4); uint op = 0; if (owner != IntPtr.Zero) GetWindowThreadProcessId(owner, out op);
+                if (c == "#32768" || c.Contains("Popup") || c.Contains("DropDown") || c == "ComboLBox" || owner == main || (owner != IntPtr.Zero && op == pid)) list.Add(h);
                 return list.Count < 4;
             }, IntPtr.Zero);
             return list;
