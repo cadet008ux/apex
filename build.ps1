@@ -2,6 +2,7 @@
 # -Out puts it somewhere else, such as while apex.exe is running.
 param([string]$Out = "$PSScriptRoot\apex.exe")
 $ErrorActionPreference = 'Stop'
+New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
 $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 $refs = 'System.dll','System.Core.dll','System.Drawing.dll','System.Windows.Forms.dll','System.Web.Extensions.dll','System.Security.dll','System.Xaml.dll','Microsoft.CSharp.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll',
         'WPF\System.Speech.dll','WPF\WindowsBase.dll','WPF\PresentationCore.dll','WPF\PresentationFramework.dll','WPF\UIAutomationClient.dll','WPF\UIAutomationTypes.dll' |

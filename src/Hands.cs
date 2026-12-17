@@ -48,6 +48,7 @@ namespace Apex
         // Null when it can't be done in the background; the caller then borrows the real mouse.
         string Bg(string a, Dictionary<string, object> s, int epoch)
         {
+            bool slowApp = Slow.Is(AgentWin); // its accessibility answers slowly: skip the routes that ask it questions
             switch (a)
             {
                 case "click": case "doubleclick": case "rightclick":
@@ -57,8 +58,8 @@ namespace Apex
                     if (it != null) p = Center(it);
                     Check(epoch); Show(it, p);
                     bool right = a == "rightclick"; int times = a == "doubleclick" ? 2 : 1; string how;
-                    if (it != null && !right && times == 1 && ButtonClick(it.El, epoch)) return "\"" + Clip(label, 50) + "\"";
-                    if (it != null && !right && Press(it.El, times == 2, out how)) { Settle(epoch); return "\"" + Clip(label, 50) + "\""; }
+                    if (it != null && !right && times == 1 && !slowApp && ButtonClick(it.El, epoch)) return "\"" + Clip(label, 50) + "\"";
+                    if (it != null && !right && !slowApp && Press(it.El, times == 2, out how)) { Settle(epoch); return "\"" + Clip(label, 50) + "\""; }
                     IntPtr top = TopAt(p.X, p.Y); if (top == IntPtr.Zero) return null;
                     IntPtr h = Native.ChildAt(top, p.X, p.Y); if (!Native.Postable(h)) { IntPtr pg = Native.PageAt(top, p.X, p.Y); if (pg != IntPtr.Zero) h = pg; }
                     if ((Native.Drawn(h) || Native.Drawn(top)) && !Native.Postable(h)) return null;
@@ -68,6 +69,7 @@ namespace Apex
                 {
                     string text = Json.Str(s, "text").Replace("\r\n", "\n"); bool clear = Json.Bool(s, "clear") || SelectedAll();
                     Item it = null; string label = "";
+                    if (slowApp) return null; // the real keyboard, without first asking the app where its focus is
                     if (s.ContainsKey("x") && !s.ContainsKey("id")) return null;
                     if (!s.ContainsKey("id")) NotOmnibox(AgentFocus(), AgentWin);
                     if (s.ContainsKey("id")) { Locate(s, out label, out it); GuardClick(Center(it), label, it, false, Json.Str(s, "why")); }
