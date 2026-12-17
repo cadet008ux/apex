@@ -1,0 +1,56 @@
+name: Build
+
+# Every push and pull request builds apex.exe. Pushing a tag like v0.2.0 also publishes it as a GitHub release,
+# which is where the README's Download button points.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File .\build.ps1
+
+      - name: Check the tag matches Program.Version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $v = (Get-Item .\apex.exe).VersionInfo.ProductVersion
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME doesn't match Program.Version ($v) in src/App.cs" }
+
+      - name: Checksum
+        shell: pwsh
+        run: (Get-FileHash .\apex.exe -Algorithm SHA256).Hash.ToLower() + "  apex.exe" | Set-Content -Encoding ascii apex.exe.sha256
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apex
+          path: |
+            apex.exe
+            apex.exe.sha256
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apex
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" apex.exe apex.exe.sha256 --repo "$GITHUB_REPOSITORY" --title "Apex ${GITHUB_REF_NAME#v}" --generate-notes

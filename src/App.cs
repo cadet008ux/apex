@@ -18,6 +18,10 @@ using System.Windows.Threading;
 
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 [assembly: AssemblyTitle("Apex")]
+[assembly: AssemblyProduct("Apex")]
+[assembly: AssemblyVersion(Apex.Program.Version + ".0")]
+[assembly: AssemblyFileVersion(Apex.Program.Version + ".0")]
+[assembly: AssemblyInformationalVersion(Apex.Program.Version)]
 
 namespace Apex
 {
@@ -28,20 +32,41 @@ namespace Apex
         public static readonly string Instance = Environment.GetEnvironmentVariable("APEX_INSTANCE") ?? "";
         public static readonly string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Apex" + (Instance.Length > 0 ? "-" + Instance : ""));
         static readonly object g = new object();
-        public static void Write(string s) { try { lock (g) File.AppendAllText(Path.Combine(Dir, "log.txt"), DateTime.Now.ToString("HH:mm:ss.fff ") + s + "\r\n"); } catch { } }
+        static string File_ { get { return Path.Combine(Dir, "log.txt"); } }
+        const long MaxBytes = 8L << 20; static long size;
+        public static void Write(string s)
+        {
+            try
+            {
+                lock (g)
+                {
+                    string line = DateTime.Now.ToString("HH:mm:ss.fff ") + s + "\r\n";
+                    if (size > MaxBytes) { Keep("log.big.txt"); File.WriteAllText(File_, "(the log passed " + (MaxBytes >> 20) + " MB, so the start of this run is in log.big.txt)\r\n"); size = 0; }
+                    File.AppendAllText(File_, line); size += line.Length;
+                }
+            }
+            catch { }
+        }
+        // At startup: the last run's log moves to log.prev.txt, so a crash's details survive restarting Apex.
+        public static void Begin() { lock (g) { Keep("log.prev.txt"); File.WriteAllText(File_, DateTime.Now.ToString("yyyy-MM-dd ") + "Apex " + Program.Version + " on " + Environment.OSVersion.VersionString + "\r\n"); size = 0; } }
+        static void Keep(string name) { try { string to = Path.Combine(Dir, name); if (File.Exists(File_)) { File.Copy(File_, to, true); } } catch { } }
     }
 
     static class Program
     {
+        public static bool JustUpdated; // started by an update, in place of the old version
+        public const string Version = "0.2.0"; // bump for each release; the release workflow checks the git tag matches
         public static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
         [STAThread]
         static void Main(string[] args)
         {
-            bool mine;
+            bool mine; JustUpdated = args.Contains("--updated"); args = args.Where(x => x != "--updated").ToArray();
             using (var m = new Mutex(true, "Apex.SingleInstance" + (Log.Instance.Length > 0 ? "." + Log.Instance : ""), out mine))
             {
+                // Started by an update: the old copy is closing, so wait for it to let go.
+                if (!mine && JustUpdated) { try { mine = m.WaitOne(20000); } catch (AbandonedMutexException) { mine = true; } }
                 if (!mine) return;
-                Directory.CreateDirectory(Log.Dir); File.WriteAllText(Path.Combine(Log.Dir, "log.txt"), "");
+                Directory.CreateDirectory(Log.Dir); Log.Begin();
                 AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Log.Write("CRASH " + e.ExceptionObject); };
                 var app = new Application(); app.DispatcherUnhandledException += delegate(object s, DispatcherUnhandledExceptionEventArgs e) { Log.Write("UI " + e.Exception); e.Handled = true; };
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown; app.Run(new Hud(args).Win);
@@ -70,7 +95,7 @@ namespace Apex
             new Choice("Live", "Live", "Also watches the screen about once a second and sends what changed recently, like a short video. The closest to a live view; uses the most.") };
         Sight sight = Sight.Steps; Watcher watch;
         public readonly Window Win; readonly Window ring; readonly Border ringBox, ringTag; readonly TextBlock ringText; IntPtr ringH, winH;
-        readonly Desktop pc = new Desktop(); readonly ToolServer tools; readonly Brain brain; readonly Whisper ears = new Whisper(); readonly Mic mic = new Mic();
+        readonly Desktop pc = new Desktop(); readonly ToolServer tools; readonly Brain brain; readonly Whisper ears = new Whisper(); readonly Updater updater = new Updater(); volatile bool settingUp, relaunching; bool speechDeclined; readonly Mic mic = new Mic();
         readonly System.Speech.Synthesis.SpeechSynthesizer voice = new System.Speech.Synthesis.SpeechSynthesizer();
         readonly TextBlock status, detail, modelText, modeText, muteText, askText, pickTitle; readonly StackPanel pickRows; readonly Border pickBox; string picking = ""; bool testing; readonly TextBox input; readonly Border orb, askBox; readonly ScaleTransform orbScale;
         readonly DispatcherTimer ringTimer = new DispatcherTimer(); readonly object sending = new object();
@@ -135,7 +160,7 @@ namespace Apex
                 if (args.Contains("--tray")) { HideBar(); tray.ShowBalloonTip(4000, "Apex is running", "Hold " + talkName + " to talk. Click the tray icon to show the bar.", System.Windows.Forms.ToolTipIcon.None); }
             };
             Win.SizeChanged += delegate { if (aside) PlaceAside(); else if (!dragged) Place(); };
-            Win.Closed += delegate { closing = true; Halt(); answered.Set(); if (tray != null) { tray.Visible = false; tray.Dispose(); } Application.Current.Shutdown(); };
+            Win.Closed += delegate { closing = true; Halt(); if (updater.Ready != null && !relaunching) updater.Swap(); /* installs at the next start */ answered.Set(); if (tray != null) { tray.Visible = false; tray.Dispose(); } Application.Current.Shutdown(); };
             hist.Off = testing; hist.Load(); MakeTray();
             F<Button>("hist").Click += delegate { if (picking == "history") ClosePick(); else ShowHistory(); };
             F<Button>("hide").Click += delegate { HideBar(); };
@@ -409,13 +434,13 @@ namespace Apex
             if (stricter && working) Stop("Permissions changed"); // steps already under way were planned under looser rules
         }
         static string SettingsFile { get { return Path.Combine(Log.Dir, "settings.json"); } }
-        void SaveSettings() { if (testing) return; try { File.WriteAllText(SettingsFile, Json.Text(Json.D("model", escalatedFrom ?? brain.Model, "mode", pc.Mode.ToString(), "quiet", quiet, "vision", sight.ToString(), "talkKey", talkId, "hands", Hands, "streaming", tools.Streaming, "agents", agents.On))); } catch (Exception e) { Log.Write("settings: " + e.Message); } }
+        void SaveSettings() { if (testing) return; try { File.WriteAllText(SettingsFile, Json.Text(Json.D("model", escalatedFrom ?? brain.Model, "mode", pc.Mode.ToString(), "quiet", quiet, "vision", sight.ToString(), "talkKey", talkId, "hands", Hands, "streaming", tools.Streaming, "agents", agents.On, "speechDeclined", speechDeclined))); } catch (Exception e) { Log.Write("settings: " + e.Message); } }
         void LoadSettings()
         {
             if (testing || !File.Exists(SettingsFile)) return;
             try
             {
-                var d = Json.Parse(File.ReadAllText(SettingsFile)); string m = Json.Str(d, "model"), p = Json.Str(d, "mode"); quiet = Json.Bool(d, "quiet");
+                var d = Json.Parse(File.ReadAllText(SettingsFile)); string m = Json.Str(d, "model"), p = Json.Str(d, "mode"); quiet = Json.Bool(d, "quiet"); speechDeclined = Json.Bool(d, "speechDeclined");
                 if (Models.Any(c => c.Id == m) || keys.Get(m) != null) brain.Choose(m);
                 if (Json.Bool(d, "agents")) UseAgents(true);
                 string hd = Json.Str(d, "hands"); pc.OwnHands = hd != "shared" && hd != "full"; fullControl = hd == "full"; tools.Streaming = Json.Str(d, "streaming") != "False" && Json.Str(d, "streaming") != "false";
@@ -503,10 +528,24 @@ namespace Apex
                     Log.Write("not signed in");
                     if (!brain.UsesApi) Ui(NeedSignIn);
                 }
-                try { ears.Start(AppDomain.CurrentDomain.BaseDirectory); earsReady = ears.WaitReady(30000); if (!earsReady) err = err ?? "Speech didn't start. You can still type."; }
-                catch (Exception e) { err = err ?? e.Message; }
-                Log.Write("ready speech=" + earsReady + " err=" + err);
-                Ui(delegate { if (err != null) Set("Needs attention", err, Amber); else if (!signingIn) Ready(); });
+                string speechAt = SpeechSetup.Find();
+                if (speechAt != null)
+                {
+                    try { ears.Start(speechAt); earsReady = ears.WaitReady(30000); if (!earsReady) err = err ?? "Speech didn't start. You can still type."; }
+                    catch (Exception e) { err = err ?? e.Message; }
+                }
+                Log.Write("ready speech=" + (speechAt == null ? "not set up" : earsReady.ToString()) + " err=" + err);
+                Ui(delegate
+                {
+                    if (err != null) Set("Needs attention", err, Amber);
+                    else if (!signingIn) { Ready(); if (Program.JustUpdated) detail.Text = "Updated to Apex " + Program.Version + ". " + detail.Text; }
+                });
+                if (Program.JustUpdated) Updater.CleanUp();
+                if (!testing)
+                {
+                    if (speechAt == null && !speechDeclined && err == null && !signingIn) OfferSpeech();
+                    Ui(StartUpdateChecks);
+                }
                 Script(args);
             });
         }
@@ -820,6 +859,9 @@ namespace Apex
                     var sw = Stopwatch.StartNew(); while ((talking || sw.ElapsedMilliseconds < 500) && sw.ElapsedMilliseconds < 40000) Thread.Sleep(50); Thread.Sleep(9000); EarOnly = false;
                 }
                 else if (a[i] == "--quit") Ui(delegate { Win.Close(); });
+                else if (a[i] == "--speechsetup") { SetUpSpeech(); Log.Write("TEST speech ready=" + earsReady + " at " + SpeechSetup.Find()); }
+                else if (a[i] == "--updatecheck") Log.Write("TEST update: " + updater.Check());
+                else if (a[i] == "--updateapply") Ui(ApplyUpdate);
             }
         }
 
@@ -834,7 +876,7 @@ namespace Apex
         void BeginTalk(bool handsFree)
         {
             if (talking) return; voice.SpeakAsyncCancelAll(); ShowBar();
-            if (!earsReady) { Set("Speech isn't ready", "Type your command instead.", Amber); return; }
+            if (!earsReady) { Set("Speech isn't ready", settingUp ? "It's still downloading. Type your command for now." : SpeechSetup.Find() == null ? "Set it up from the tray menu (Set up speech), or type your command." : "Type your command instead.", Amber); return; }
             lock (earlyLock) early = null; earlyTalk++;
             try { mic.Start(handsFree); } catch (Exception e) { Set("No microphone", e.Message + " Ctrl+Alt+Space opens the text box from anywhere.", Amber); return; }
             talking = true; talkStart = DateTime.UtcNow; pc.Hold = true; HideRing(); Set("Listening", working ? "Paused while you talk." : "", Sage);
@@ -1188,6 +1230,10 @@ namespace Apex
             m.Items.Add(ag);
             m.Items.Add(new System.Windows.Forms.ToolStripMenuItem("Forget saved lessons (" + lessons.Count + ")", null, delegate { lessons.Clear(); }) { Enabled = lessons.Count > 0 });
             m.Items.Add("Open Apex's data folder", null, delegate { Process.Start("explorer.exe", "\"" + Log.Dir + "\""); });
+            if (SpeechSetup.Find() == null) m.Items.Add(new System.Windows.Forms.ToolStripMenuItem(settingUp ? "Setting up speech…" : "Set up speech (" + SpeechSetup.Size + " download)", null, delegate { ShowBar(); ThreadPool.QueueUserWorkItem(delegate { SetUpSpeech(); }); }) { Enabled = !settingUp });
+            if (updater.Ready != null) m.Items.Add("Restart to update to Apex " + updater.Ready, null, delegate { ApplyUpdate(); });
+            else m.Items.Add("Check for updates", null, delegate { ShowBar(); Set("Checking for updates", "", Dim); ThreadPool.QueueUserWorkItem(delegate { string r = updater.Check(); Ui(delegate { if (!working && !asking) Set(updater.Ready != null ? "Update ready" : "Updates", r + (updater.Ready != null ? " Restart to update from the tray menu." : ""), updater.Ready != null ? Sage : Dim); }); if (updater.Ready != null) Ui(UpdateReady); }); });
+            m.Items.Add(new System.Windows.Forms.ToolStripMenuItem("Apex " + Program.Version) { Enabled = false });
             m.Items.Add("Quit", null, delegate { Win.Close(); });
         }
         // Where the time went in the last 50 commands, as a text file in Notepad.
@@ -1255,6 +1301,53 @@ namespace Apex
                 string err = null; try { brain.Restart(); } catch (Exception e) { err = e.Message; Log.Write("revive: " + err); }
                 Ui(delegate { if (err != null) Set("Claude stopped", err, Amber); else if (!signingIn) Ready(); });
             });
+        }
+
+        // ---------- speech setup and updates ----------
+        void OfferSpeech()
+        {
+            bool yes; try { yes = AskUser("Download speech recognition so you can talk to Apex (" + SpeechSetup.Size + ", and your voice stays on this PC)"); } catch (OperationCanceledException) { return; }
+            if (yes) { SetUpSpeech(); return; }
+            speechDeclined = true; SaveSettings(); Log.Write("speech setup declined");
+            Ui(delegate { Set("Ready", "No speech for now: press Ctrl+Alt+Space to type. You can set it up later from the tray menu.", Dim); });
+        }
+        // Downloads and starts speech. Runs on a background thread.
+        void SetUpSpeech()
+        {
+            if (settingUp) return; settingUp = true; int last = -1;
+            Ui(delegate { Set("Setting up speech", "Downloading… 0% of " + SpeechSetup.Size, Dim); });
+            try
+            {
+                string root = SpeechSetup.Install(delegate(double f) { int pct = (int)(f * 100); if (pct == last) return; last = pct; Ui(delegate { if (!working && !asking && !talking) Set("Setting up speech", "Downloading… " + pct + "% of " + SpeechSetup.Size, Dim); }); }, delegate { return closing; });
+                Ui(delegate { if (!working && !asking) Set("Setting up speech", "Starting speech recognition…", Dim); });
+                ears.Start(root); earsReady = ears.WaitReady(30000);
+                Log.Write("speech setup: started=" + earsReady);
+                Ui(delegate { if (working || asking) return; if (earsReady) { Set("Speech is ready", "Hold " + talkName + " and talk.", Sage); } else Set("Needs attention", "Speech downloaded but didn't start. Restart Apex to try again.", Amber); });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception e) { Log.Write("speech setup: " + e); Ui(delegate { Set("Needs attention", "Speech setup failed: " + e.Message + " Try again from the tray menu (Set up speech).", Amber); }); }
+            finally { settingUp = false; }
+        }
+        // Looks for a new version a minute after starting, then every six hours. Downloading it never interrupts anything.
+        void StartUpdateChecks()
+        {
+            if (Updater.Unavailable() != null) { Log.Write("update checks off: " + Updater.Unavailable()); return; }
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("APEX_UPDATE_URL") != null ? 3 : 60) };
+            t.Tick += delegate { t.Interval = TimeSpan.FromHours(6); if (updater.Ready != null) return; ThreadPool.QueueUserWorkItem(delegate { updater.Check(); if (updater.Ready != null) Ui(UpdateReady); }); };
+            t.Start();
+        }
+        bool told;
+        void UpdateReady()
+        {
+            if (told || tray == null) return; told = true;
+            tray.BalloonTipClicked += delegate { ApplyUpdate(); };
+            tray.ShowBalloonTip(8000, "Apex " + updater.Ready + " is ready", "Click to restart Apex and update. Otherwise it installs the next time you quit.", System.Windows.Forms.ToolTipIcon.Info);
+        }
+        void ApplyUpdate()
+        {
+            if (working || asking) { ShowBar(); Set("Update waiting", "Apex will update once this command is done: use the tray menu then.", Dim); return; }
+            if (!updater.Swap()) { ShowBar(); Set("Needs attention", "Couldn't install the update. Download it from GitHub instead.", Amber); return; }
+            relaunching = true; Updater.Relaunch(); Win.Close();
         }
 
         // ---------- approval ----------

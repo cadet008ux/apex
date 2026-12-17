@@ -58,7 +58,7 @@ namespace Apex
                 string body; using (var r = new StreamReader(c.Request.InputStream, Encoding.UTF8)) body = r.ReadToEnd();
                 var m = Json.Parse(body); object id = Json.Get(m, "id"); if (id == null) { c.Response.StatusCode = 202; c.Response.Close(); return; }
                 string method = Json.Str(m, "method"); var p = Json.Obj(m, "params"); object res = null, err = null;
-                if (method == "initialize") res = Json.D("protocolVersion", Json.Str(p, "protocolVersion"), "capabilities", Json.D("tools", Json.D()), "serverInfo", Json.D("name", "apex", "version", "1.0"));
+                if (method == "initialize") res = Json.D("protocolVersion", Json.Str(p, "protocolVersion"), "capabilities", Json.D("tools", Json.D()), "serverInfo", Json.D("name", "apex", "version", Program.Version));
                 else if (method == "tools/list") res = Json.Parse(Tools);
                 else if (method == "tools/call") res = Call(Json.Str(p, "name"), Json.Obj(p, "arguments") ?? Json.D());
                 else if (method == "ping") res = Json.D();

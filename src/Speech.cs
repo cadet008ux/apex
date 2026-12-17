@@ -112,7 +112,7 @@ namespace Apex
         public void Start(string root)
         {
             string exe = Path.Combine(root, @"whisper\bin\Release\whisper-server.exe"), model = Path.Combine(root, @"whisper\ggml-small.en-q5_1.bin");
-            if (!File.Exists(exe) || !File.Exists(model)) throw new Exception("Speech files are missing from the whisper folder. You can still type.");
+            if (!File.Exists(exe) || !File.Exists(model)) throw new Exception("Speech isn't set up. Use Set up speech in the tray menu, or type.");
             string v = Path.Combine(root, "vocab.txt"); if (File.Exists(v)) vocab = File.ReadAllText(v).Trim();
             port = Program.FreePort();
             var i = new ProcessStartInfo(exe, "-m \"" + model + "\" --host 127.0.0.1 --port " + port + " -t 6 -nt -bo 1 -nf");
