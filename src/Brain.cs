@@ -49,7 +49,7 @@ namespace Apex
                 var m = Json.Parse(body); object id = Json.Get(m, "id");
                 if (id == null) { Code(c, 202); return; }
                 object res = null, err = null; string method = Json.Str(m, "method"); var p = Json.Obj(m, "params");
-                if (method == "initialize") res = Json.D("protocolVersion", Json.Str(p, "protocolVersion"), "capabilities", Json.D("tools", Json.D()), "serverInfo", Json.D("name", "apex", "version", "1.0"));
+                if (method == "initialize") res = Json.D("protocolVersion", Json.Str(p, "protocolVersion"), "capabilities", Json.D("tools", Json.D()), "serverInfo", Json.D("name", "apex", "version", Program.Version));
                 else if (method == "tools/list") res = Json.Parse(Prompts.Tools);
                 else if (method == "tools/call") res = Call(Json.Str(p, "name"), Json.Obj(p, "arguments") ?? Json.D());
                 else if (method == "ping") res = Json.D();
@@ -368,11 +368,12 @@ namespace Apex
         }
 
         // Called by the API models' loop in place of Claude Code's stream.
+        internal void Notice(string s) { if (Noticed != null) Noticed(s); }
         internal void ApiSaid(string s) { if (first) { first = false; Log.Write("first reply " + turn.ElapsedMilliseconds + " ms"); } if (Said != null && s.Trim().Length > 0) Said(s.Trim()); }
         internal void ApiDone(bool ok, string text, long tokens)
         {
             Use.Last = 0; Use.Commands++; Use.LastTokens = tokens; Use.Tokens += tokens; if (UsageChanged != null) UsageChanged();
-            Log.Write("turn " + turn.ElapsedMilliseconds + " ms (api), " + (ok ? "success" : "error"));
+            tools.DropFeeds(); Log.Write("turn " + turn.ElapsedMilliseconds + " ms (api), " + (ok ? "success" : "error"));
             Timing.End(ok, tokens, 0);
             busy = false; idle.Set(); if (Finished != null) Finished(ok, text);
         }

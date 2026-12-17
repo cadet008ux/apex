@@ -81,18 +81,15 @@ Full methodology in [docs/benchmarks.md](docs/benchmarks.md).
 
 <p align="center"><img src="docs/media/mode.png" width="460" alt="The Apex bar with its permission menu open"></p>
 
-### Turn on speech (optional)
-Apex uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) to turn speech into text on your own machine. Put these in a `whisper` folder next to `apex.exe`:
+### Speech
+Apex uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp) to turn speech into text on your own machine. The first time it starts, Apex offers to download it (about 190 MB). Say yes and it sets itself up. You can also do it later from the tray menu with **Set up speech**. Both files are checked against fixed checksums before they're used.
 
-```
-whisper\bin\Release\whisper-server.exe   (and the DLLs that come with it)
-whisper\ggml-small.en-q5_1.bin
-```
-
-- **whisper.cpp:** download the Windows x64 build (`whisper-bin-x64.zip`) from the [releases page](https://github.com/ggml-org/whisper.cpp/releases) and unzip it into `whisper\bin`.
-- **Model:** download `ggml-small.en-q5_1.bin` from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp/tree/main) into `whisper`.
+Prefer to set it up by hand? Put `whisper\bin\Release\whisper-server.exe` (from `whisper-bin-x64.zip` in whisper.cpp release [b5907](https://github.com/ggml-org/whisper.cpp/releases/tag/b5907), with its DLLs) and [`whisper\ggml-small.en-q5_1.bin`](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-small.en-q5_1.bin) next to `apex.exe`.
 
 Want it to recognise particular names? List them in `vocab.txt` next to `apex.exe`. Without speech set up, typing still works.
+
+### Updates
+Apex checks GitHub for a new release now and then, downloads it in the background and checks its SHA-256. Click the notification (or **Restart to update** in the tray menu) to switch over, or it installs the next time you quit.
 
 ### Build it yourself
 No SDK or installs needed: Apex builds with the C# compiler that ships with Windows.
@@ -102,6 +99,8 @@ git clone https://github.com/cadet008ux/apex.git
 cd apex
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
+
+To publish a release, bump `Program.Version` in `src/App.cs`, commit, then push a matching tag (`git tag v0.2.0 && git push origin v0.2.0`). GitHub Actions builds `apex.exe` and attaches it, with its SHA-256, to a new release.
 
 ## Things to try
 
