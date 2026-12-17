@@ -110,25 +110,25 @@ namespace Apex
         readonly History hist = new History(); int histPos = -1; System.Windows.Forms.NotifyIcon tray; bool hidden;
 
         static Brush B(string c) { var b = (Brush)new BrushConverter().ConvertFromString(c); b.Freeze(); return b; }
-        static readonly Brush Clay = B("#D97757"), Ink = B("#24211E"), Dim = B("#A79F92"), Paper = B("#F4EFE6"), Soft = B("#BDB5A8"), Slate = B("#3A352F"), Sage = B("#8FB08C"), Amber = B("#E5B454");
+        static readonly Brush Clay = B("#E5232F"), Ink = B("#0B0B0D"), Dim = B("#8E8E98"), Paper = B("#F4F4F6"), Soft = B("#B8B8C0"), Slate = B("#1E1E23"), Sage = B("#3DD68C"), Amber = B("#E5B454");
 
         const string Xaml = @"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
  Title='Apex' Width='560' SizeToContent='Height' WindowStyle='None' AllowsTransparency='True' Background='Transparent' Topmost='True' ShowInTaskbar='False' ShowActivated='False' ResizeMode='NoResize' FontFamily='Segoe UI Variable Text, Segoe UI'>
- <Window.Resources><Style TargetType='Button'><Setter Property='Cursor' Value='Hand'/><Setter Property='Foreground' Value='#F4EFE6'/><Setter Property='Background' Value='#3A352F'/><Setter Property='FontSize' Value='12'/><Setter Property='Padding' Value='10,5'/>
+ <Window.Resources><Style TargetType='Button'><Setter Property='Cursor' Value='Hand'/><Setter Property='Foreground' Value='#F4F4F6'/><Setter Property='Background' Value='#1E1E23'/><Setter Property='FontSize' Value='12'/><Setter Property='Padding' Value='10,5'/>
   <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'><Border x:Name='b' Background='{TemplateBinding Background}' CornerRadius='7' Padding='{TemplateBinding Padding}' BorderThickness='1' BorderBrush='Transparent'><ContentPresenter HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}' VerticalAlignment='Center'/></Border>
-  <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Opacity' Value='0.82'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='#F4EFE6'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style></Window.Resources>
- <Border Background='#F724211E' CornerRadius='18' BorderBrush='#4A443C' BorderThickness='1' Margin='10' Padding='14,12'><StackPanel>
+  <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Opacity' Value='0.82'/></Trigger><Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='b' Property='BorderBrush' Value='#F4F4F6'/></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style></Window.Resources>
+ <Border Background='#F70B0B0D' CornerRadius='18' BorderBrush='#2A2A30' BorderThickness='1' Margin='10' Padding='14,12'><StackPanel>
   <Grid><Grid.ColumnDefinitions><ColumnDefinition Width='54'/><ColumnDefinition/></Grid.ColumnDefinitions>
-   <Border x:Name='orb' Width='40' Height='40' CornerRadius='20' Background='#A79F92' HorizontalAlignment='Left' VerticalAlignment='Top' Cursor='Hand' RenderTransformOrigin='0.5,0.5' ToolTip='Click to talk'><Border.RenderTransform><ScaleTransform/></Border.RenderTransform>
-    <Path Data='M6,0 A3,3 0 0 1 9,3 L9,8 A3,3 0 0 1 3,8 L3,3 A3,3 0 0 1 6,0 M0,8 A6,6 0 0 0 12,8 M6,14 L6,18' Stroke='#24211E' StrokeThickness='1.8' StrokeStartLineCap='Round' StrokeEndLineCap='Round' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
-   <StackPanel Grid.Column='1' VerticalAlignment='Center' Margin='0,0,10,0'><TextBlock x:Name='status' Foreground='#F4EFE6' FontSize='15' FontWeight='SemiBold' TextTrimming='CharacterEllipsis'/><TextBlock x:Name='detail' Foreground='#BDB5A8' FontSize='12.5' TextWrapping='Wrap' MaxHeight='68' TextTrimming='CharacterEllipsis' Margin='0,2,0,0'/></StackPanel>
+   <Border x:Name='orb' Width='40' Height='40' CornerRadius='20' Background='#8E8E98' HorizontalAlignment='Left' VerticalAlignment='Top' Cursor='Hand' RenderTransformOrigin='0.5,0.5' ToolTip='Click to talk'><Border.RenderTransform><ScaleTransform/></Border.RenderTransform>
+    <Path Data='M6,0 A3,3 0 0 1 9,3 L9,8 A3,3 0 0 1 3,8 L3,3 A3,3 0 0 1 6,0 M0,8 A6,6 0 0 0 12,8 M6,14 L6,18' Stroke='#0B0B0D' StrokeThickness='1.8' StrokeStartLineCap='Round' StrokeEndLineCap='Round' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
+   <StackPanel Grid.Column='1' VerticalAlignment='Center' Margin='0,0,10,0'><TextBlock x:Name='status' Foreground='#F4F4F6' FontSize='15' FontWeight='SemiBold' TextTrimming='CharacterEllipsis'/><TextBlock x:Name='detail' Foreground='#B8B8C0' FontSize='12.5' TextWrapping='Wrap' MaxHeight='68' TextTrimming='CharacterEllipsis' Margin='0,2,0,0'/></StackPanel>
   </Grid>
-  <Border x:Name='askBox' Visibility='Collapsed' Background='#3B2F1B' CornerRadius='10' Padding='12,10' Margin='0,12,0,0'><StackPanel><TextBlock x:Name='askText' Foreground='#F4EFE6' FontSize='13.5' TextWrapping='Wrap'/><StackPanel Orientation='Horizontal' Margin='0,9,0,0'><Button x:Name='yes' Background='#E5B454' Foreground='#24211E' FontWeight='SemiBold'>Yes, do it</Button><Button x:Name='no' Margin='7,0,0,0'>No</Button><TextBlock x:Name='askHint' Text='or hold Right Ctrl and say yes or no' Foreground='#BDB5A8' FontSize='12' VerticalAlignment='Center' Margin='12,0,0,0'/></StackPanel></StackPanel></Border>
-  <Grid Margin='0,12,0,0'><TextBox x:Name='input' Background='#181613' Foreground='#F4EFE6' CaretBrush='#F4EFE6' BorderBrush='#4A443C' FontSize='13.5' Padding='8,6'/><TextBlock x:Name='hint' Text='Or type a command and press Enter' Foreground='#8F877B' FontSize='13.5' Margin='12,0,0,0' VerticalAlignment='Center' IsHitTestVisible='False'/></Grid>
-  <Border x:Name='pickBox' Visibility='Collapsed' Background='#1B1916' CornerRadius='10' Padding='6,10,6,6' Margin='0,10,0,0'><StackPanel><TextBlock x:Name='pickTitle' Foreground='#BDB5A8' FontSize='12' Margin='10,0,0,5'/><StackPanel x:Name='pickRows'/></StackPanel></Border>
-  <Button x:Name='signin' Visibility='Collapsed' Margin='0,10,0,0' HorizontalAlignment='Left' Background='#E5B454' Foreground='#24211E' FontWeight='SemiBold' ToolTip='Opens a window that signs Claude Code in through your browser'>Sign in to Claude</Button>
+  <Border x:Name='askBox' Visibility='Collapsed' Background='#3A1418' CornerRadius='10' Padding='12,10' Margin='0,12,0,0'><StackPanel><TextBlock x:Name='askText' Foreground='#F4F4F6' FontSize='13.5' TextWrapping='Wrap'/><StackPanel Orientation='Horizontal' Margin='0,9,0,0'><Button x:Name='yes' Background='#E5B454' Foreground='#0B0B0D' FontWeight='SemiBold'>Yes, do it</Button><Button x:Name='no' Margin='7,0,0,0'>No</Button><TextBlock x:Name='askHint' Text='or hold Right Ctrl and say yes or no' Foreground='#B8B8C0' FontSize='12' VerticalAlignment='Center' Margin='12,0,0,0'/></StackPanel></StackPanel></Border>
+  <Grid Margin='0,12,0,0'><TextBox x:Name='input' Background='#141417' Foreground='#F4F4F6' CaretBrush='#F4F4F6' BorderBrush='#2A2A30' FontSize='13.5' Padding='8,6'/><TextBlock x:Name='hint' Text='Or type a command and press Enter' Foreground='#6E6E78' FontSize='13.5' Margin='12,0,0,0' VerticalAlignment='Center' IsHitTestVisible='False'/></Grid>
+  <Border x:Name='pickBox' Visibility='Collapsed' Background='#141417' CornerRadius='10' Padding='6,10,6,6' Margin='0,10,0,0'><StackPanel><TextBlock x:Name='pickTitle' Foreground='#B8B8C0' FontSize='12' Margin='10,0,0,5'/><StackPanel x:Name='pickRows'/></StackPanel></Border>
+  <Button x:Name='signin' Visibility='Collapsed' Margin='0,10,0,0' HorizontalAlignment='Left' Background='#E5B454' Foreground='#0B0B0D' FontWeight='SemiBold' ToolTip='Opens a window that signs Claude Code in through your browser'>Sign in to Claude</Button>
   <DockPanel Margin='0,10,0,0' LastChildFill='False'><Button x:Name='model' ToolTip='Model'><TextBlock x:Name='modelText'/></Button><Button x:Name='mode' Margin='6,0,0,0' ToolTip='Permissions: what Apex may do without asking'><TextBlock x:Name='modeText'/></Button><Button x:Name='vision' Margin='6,0,0,0' ToolTip='Vision: whether the AI also sees screen images'><TextBlock x:Name='visionText'/></Button><Button x:Name='hist' Margin='6,0,0,0' ToolTip='Past commands. Click one to run it again.'>History</Button><Button x:Name='fresh' Margin='6,0,0,0' ToolTip='New conversation: forget earlier commands. You can also say &quot;new conversation&quot;.'>New</Button><Button x:Name='close' DockPanel.Dock='Right' Padding='9,5' ToolTip='Quit Apex'><TextBlock FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' FontSize='12' Text='&#xE8BB;'/></Button><Button x:Name='hide' DockPanel.Dock='Right' Margin='0,0,6,0' Padding='9,5' ToolTip='Hide to the tray. Your talk key still works.'><TextBlock FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' FontSize='12' Text='&#xE921;'/></Button><Button x:Name='mute' DockPanel.Dock='Right' Margin='0,0,6,0' Padding='9,5' ToolTip='Read replies aloud'><TextBlock x:Name='muteText' FontFamily='Segoe Fluent Icons, Segoe MDL2 Assets' FontSize='14' Text='&#xE767;'/></Button></DockPanel>
-  <TextBlock x:Name='usage' Foreground='#A79F92' FontSize='12' Margin='2,9,0,0' TextWrapping='Wrap' ToolTip='Costs are what this would be at API prices. Your plan covers it until you reach its limits. The percentages count all your Claude use.'/>
+  <TextBlock x:Name='usage' Foreground='#8E8E98' FontSize='12' Margin='2,9,0,0' TextWrapping='Wrap' ToolTip='Costs are what this would be at API prices. Your plan covers it until you reach its limits. The percentages count all your Claude use.'/>
  </StackPanel></Border></Window>";
 
         public Hud(string[] args)
@@ -278,7 +278,7 @@ namespace Apex
         TextBlock Note(string s, Brush c) { return new TextBlock { Text = s, Foreground = c, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 4) }; }
         T Field<T>(T box) where T : Control
         {
-            box.Background = B("#181613"); box.Foreground = Paper; box.BorderBrush = B("#4A443C"); box.Padding = new Thickness(7, 5, 7, 5); box.FontSize = 13;
+            box.Background = B("#141417"); box.Foreground = Paper; box.BorderBrush = B("#2A2A30"); box.Padding = new Thickness(7, 5, 7, 5); box.FontSize = 13;
             var tb = box as TextBox; if (tb != null) tb.CaretBrush = Paper; var pb = box as PasswordBox; if (pb != null) pb.CaretBrush = Paper;
             Typeable(box); return box;
         }
@@ -502,7 +502,7 @@ namespace Apex
         void Set(string s, string d, Brush c)
         {
             status.Text = s; if (d != null) detail.Text = d; orb.Background = c;
-            if (tray != null) { tray.Text = Desktop.Clip("Apex: " + s, 62); tray.Icon = TrayIcon(c == Clay ? "#D97757" : c == Sage ? "#8FB08C" : c == Amber ? "#E5B454" : "#A79F92"); }
+            if (tray != null) { tray.Text = Desktop.Clip("Apex: " + s, 62); tray.Icon = TrayIcon(c == Clay ? "#E5232F" : c == Sage ? "#3DD68C" : c == Amber ? "#E5B454" : "#8E8E98"); }
         }
         void Ready() { Set("Ready", "Hold " + talkName + " while you talk, or tap it and pause when you're done. Esc twice stops.", Dim); }
         void Halt() { pc.Live = false; pc.Epoch = pc.Epoch + 1; }
@@ -1175,7 +1175,7 @@ namespace Apex
                 {
                     g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
                     using (var fill = new System.Drawing.SolidBrush(System.Drawing.ColorTranslator.FromHtml(color))) g.FillEllipse(fill, 1, 1, 30, 30);
-                    var ink = System.Drawing.ColorTranslator.FromHtml("#24211E");
+                    var ink = System.Drawing.ColorTranslator.FromHtml("#0B0B0D");
                     using (var pen = new System.Drawing.Pen(ink, 2.4f) { StartCap = System.Drawing.Drawing2D.LineCap.Round, EndCap = System.Drawing.Drawing2D.LineCap.Round })
                     using (var b = new System.Drawing.SolidBrush(ink))
                     {
@@ -1189,7 +1189,7 @@ namespace Apex
         }
         void MakeTray()
         {
-            tray = new System.Windows.Forms.NotifyIcon { Icon = TrayIcon("#A79F92"), Text = "Apex", Visible = true, ContextMenuStrip = new System.Windows.Forms.ContextMenuStrip() };
+            tray = new System.Windows.Forms.NotifyIcon { Icon = TrayIcon("#8E8E98"), Text = "Apex", Visible = true, ContextMenuStrip = new System.Windows.Forms.ContextMenuStrip() };
             tray.MouseClick += delegate(object s, System.Windows.Forms.MouseEventArgs e) { if (e.Button == System.Windows.Forms.MouseButtons.Left) { if (hidden) ShowBar(); else HideBar(); } };
             tray.BalloonTipClicked += delegate { ShowBar(); };
             tray.ContextMenuStrip.Opening += delegate { BuildMenu(tray.ContextMenuStrip); };

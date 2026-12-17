@@ -59,9 +59,11 @@ namespace Apex
         static readonly string[] Moves = { "click", "doubleclick", "rightclick", "hover", "type", "key", "scroll", "drag" };
 
         // Null when it can't be done in the background; the caller then borrows the real mouse.
+        bool keyTips; // a bare alt or F10 just went to the real keyboard: the letters after it pick ribbon key tips, so they need it too
         string Bg(string a, Dictionary<string, object> s, int epoch)
         {
             bool slowApp = Slow.Is(AgentWin); // its accessibility answers slowly: skip the routes that ask it questions
+            if (a != "key") keyTips = false;
             switch (a)
             {
                 case "click": case "doubleclick": case "rightclick":
@@ -132,6 +134,10 @@ namespace Apex
                 case "key":
                 {
                     var ch = Native.ParseChord(Json.Str(s, "keys")); int times = Math.Max(1, Math.Min(50, Json.Int(s, "times", 1)));
+                    bool tipKey = ch.Count == 1 && ((ch[0] >= 0x30 && ch[0] <= 0x5A) || ch[0] == 0x0D || ch[0] == 0x1B || (ch[0] >= 0x25 && ch[0] <= 0x28));
+                    if (keyTips && tipKey) { if (ch[0] == 0x0D || ch[0] == 0x1B) keyTips = false; return null; }
+                    keyTips = (ch.Count == 1 && ch[0] == 0x12) || (ch.Count == 2 && ch[0] == 0x12 && ch[1] >= 0x41 && ch[1] <= 0x5A) || (ch.Count == 1 && ch[0] == 0x79);
+                    if (keyTips) return null;
                     if (ch.Count != 1 || ch[0] == 0x10 || ch[0] == 0x11 || ch[0] == 0x12 || ch[0] == 0x5B) return null; // chords need the real keyboard
                     IntPtr h = Native.FocusIn(AgentWin); if (h == IntPtr.Zero) h = AgentWin;
                     if (!Native.Postable(h) && Native.PostableKey(ch[0])) { IntPtr pg = Native.PageAt(AgentWin); if (pg != IntPtr.Zero) h = pg; }
@@ -267,6 +273,16 @@ namespace Apex
             return false; // did not take; Automation next
         }
 
+        static bool InMenu(AutomationElement e)
+        {
+            try
+            {
+                var w = TreeWalker.ControlViewWalker; var a = w.GetParent(e);
+                for (int i = 0; i < 6 && a != null; i++, a = w.GetParent(a)) { var t = a.Current.ControlType; if (t == ControlType.Menu || t == ControlType.MenuItem) return true; if (t == ControlType.Window) return false; }
+            }
+            catch (ElementNotAvailableException) { }
+            return false;
+        }
         // Presses a control the way its app expects, through UI Automation. False when it has no such action.
         static bool Press(AutomationElement e, bool twice, out string how)
         {
@@ -274,6 +290,13 @@ namespace Apex
             try { ct = e.Current.ControlType; } catch (ElementNotAvailableException) { return false; }
             bool item = ct == ControlType.ListItem || ct == ControlType.TreeItem || ct == ControlType.DataItem || ct == ControlType.TabItem || ct == ControlType.RadioButton;
             if (twice) { if (item && e.TryGetCurrentPattern(InvokePattern.Pattern, out p)) { how = "invoke"; return Within(((InvokePattern)p).Invoke, 800); } return false; }
+            if (item && ct == ControlType.ListItem && InMenu(e))
+            {
+                // A choice in an open menu, such as Excel's Freeze Panes gallery: Select only highlights it, so run it, or else
+                // leave it to a real click.
+                if (e.TryGetCurrentPattern(InvokePattern.Pattern, out p)) { how = "invoke"; return Within(((InvokePattern)p).Invoke, 800); }
+                return false;
+            }
             if (item && e.TryGetCurrentPattern(SelectionItemPattern.Pattern, out p))
             {
                 // Some apps answer Select seconds late but update at once: stop waiting as soon as it shows as selected.
@@ -343,13 +366,14 @@ namespace Apex
             var sw = Stopwatch.StartNew();
             while (((DateTime.UtcNow - Native.LastPhysical).TotalMilliseconds < 700 && sw.ElapsedMilliseconds < 5000) || (UserBusy != null && UserBusy())) Pause(50, epoch);
             Phase("waited for the user " + sw.ElapsedMilliseconds + " ms, borrowing at");
-            IntPtr mine = Native.Popups(AgentWin).FirstOrDefault(h => Native.GetWindow(h, 4) == AgentWin); if (mine == IntPtr.Zero) mine = AgentWin;
+            IntPtr mine = Native.Popups(AgentWin).FirstOrDefault(h => Native.GetWindow(h, 4) != IntPtr.Zero); if (mine == IntPtr.Zero) mine = AgentWin;
             if (!lent) { Native.GetCursorPos(out lentCursor); lentUser = Native.GetForegroundWindow(); lentAt = DateTime.UtcNow; lent = true; BorrowCount++; }
             Borrowing = true; approved = true;
             try
             {
                 IntPtr fg = Native.GetForegroundWindow();
-                if (fg != AgentWin && fg != mine && !Native.Focus(mine)) throw new StepException("Windows would not bring the window forward.");
+                // Already in front, or one of its menus is: leave it, or the menu closes.
+                if (fg != AgentWin && fg != mine && !Native.SameWindow(fg, AgentWin) && !Native.Focus(mine)) throw new StepException("Windows would not bring the window forward.");
                 if (!Native.InputReady(mine, 800)) throw new StepException("The window came forward but didn't take the keyboard in time, so nothing was typed or clicked. Try again.");
                 Phase("window forward"); return f() + " (used the real mouse and keyboard)";
             }

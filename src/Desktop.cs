@@ -46,6 +46,23 @@ namespace Apex
         static readonly string[] Terminals = { "windowsterminal", "cmd", "powershell", "pwsh", "conhost", "openconsole", "wsl", "bash", "mintty", "putty", "powershell_ise", "ssms", "azuredatastudio", "regedit", "mmc" };
         static readonly string[] Chat = { "ms-teams", "teams", "slack", "whatsapp", "discord", "outlook", "olk", "zoom", "telegram", "signal", "phonelink", "phoneexperiencehost" };
         static readonly string[] Browsers = { "chrome", "msedge", "firefox", "brave", "opera", "arc" };
+        // A ribbon button pressed through UI Automation keeps the keyboard focus, and Word then ignores shortcuts such as
+        // ctrl+s. Before one, move the focus back to the document, which keeps its selection (a click would not).
+        void RibbonFocusBack(IntPtr w)
+        {
+            string was = "";
+            bool done = Within(delegate
+            {
+                var f = AutomationElement.FocusedElement; if (f == null) { was = "nothing"; return; }
+                var t = f.Current.ControlType; was = t.ProgrammaticName + " \"" + f.Current.Name + "\"";
+                // Typing places (the document, a cell, a box, a list being edited) keep the focus; ribbon controls give it back.
+                if (t == ControlType.Document || t == ControlType.Edit || t == ControlType.DataItem || t == ControlType.Custom || t == ControlType.Table || t == ControlType.DataGrid || t == ControlType.Text) return;
+                var doc = AutomationElement.FromHandle(w).FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document));
+                if (doc != null) { doc.SetFocus(); was += ", moved to the document"; }
+            }, 2000);
+            Log.Write("key: focus before a Word shortcut: " + (done ? was : "no answer in time"));
+            if (was.EndsWith("document")) Thread.Sleep(60);
+        }
         static readonly Regex Risky = new Regex(@"\b(send|submit|post|publish|delete|remove|erase|discard|empty (trash|recycle|deleted)|pay|buy|purchase|checkout|check out|place order|transfer|confirm|approve|accept|agree|allow|authori[sz]e|grant|install|uninstall|sign out|log ?out|overwrite|replace|don.?t save|reset|shut ?down|restart|merge|deploy|execute|run (now|query)|subscribe|unsubscribe|donate|book now|save changes|refresh now|turn off|disable)\b", IC);
         // Auto mode stops asking about sending and submitting, but never about these.
         static readonly Regex Grave = new Regex(@"\b(delete|remove|erase|discard|empty (trash|recycle|deleted)|pay|buy|purchase|checkout|check out|place order|transfer|approve|accept|agree|allow|authori[sz]e|grant|install|uninstall|overwrite|replace|don.?t save|reset|shut ?down|restart|merge|deploy|execute|run (now|query)|subscribe|unsubscribe|donate|book now|turn off|disable)\b", IC);
@@ -648,6 +665,7 @@ namespace Apex
                     {
                         if (Browsers.Contains(proc)) PageFocus(w); else Log.Write("key: front window is " + proc + ", not a browser");
                     }
+                    if (ctrl && proc == "winword") RibbonFocusBack(w);
                     for (int i = 0; i < times; i++) { Check(epoch); Native.Chord(ch); Thread.Sleep(25); }
                     Aimed(keys); Settle(epoch); return keys + (times > 1 ? " x" + times : "");
                 }
