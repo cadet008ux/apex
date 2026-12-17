@@ -61,7 +61,7 @@ Excel, Word, PowerPoint, File Explorer, your browser, anything with buttons.
 
 ## By the numbers
 
-| | |
+| Result | What it means |
 |---|---|
 | **54 / 58** | MiniWoB++ web tasks passed (93%), the benchmark agent papers report on |
 | **~0.25 s** | for quick commands that skip the AI |
