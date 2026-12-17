@@ -1,8 +1,39 @@
 # Apex
 
-Talk to your PC and Claude works it for you. A Windows take on OpenAI's Skydive, running on your Claude Code login.
+Talk to your Windows PC and Claude does the work: clicking, typing and moving through apps for you. Apex is a Windows take on OpenAI's Skydive. It runs on your Claude Code login, or on an API key from Anthropic or another AI provider.
 
-Start it with `apex.exe`.
+Hold a key, say "open the invoice in Excel and total column D", and Apex reads the screen, plans the steps and carries them out, usually without taking over your mouse.
+
+## What you need
+- Windows 10 or 11 (64-bit).
+- [Claude Code](https://docs.claude.com/en/docs/claude-code), installed and signed in. Or skip it and use an API key (see [Models with an API key](#models-with-an-api-key)).
+- For speech: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a Whisper model (see [Setting up speech](#setting-up-speech)). Without them you can still type commands.
+
+Nothing else needs installing. Apex is built with the C# compiler that ships with Windows.
+
+## Getting started
+1. Clone or download this repository.
+2. In the repository folder, run `build.ps1` in PowerShell. It creates `apex.exe` next to it:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\build.ps1
+   ```
+3. Set up speech (optional, below).
+4. Run `apex.exe`. A small bar appears at the edge of the screen, and an icon appears in the system tray. If Claude Code isn't signed in, the bar shows **Sign in to Claude**.
+
+### Setting up speech
+Apex turns speech into text locally with whisper.cpp, so your voice never leaves your computer. It looks for these files in a `whisper` folder next to `apex.exe`:
+
+```
+whisper\bin\Release\whisper-server.exe   (and the DLLs that come with it)
+whisper\ggml-small.en-q5_1.bin
+```
+
+- **whisper.cpp:** download the Windows x64 build (`whisper-bin-x64.zip`) from the [whisper.cpp releases page](https://github.com/ggml-org/whisper.cpp/releases) and unzip it into `whisper\bin`, so the files are in `whisper\bin\Release`.
+- **Model:** download `ggml-small.en-q5_1.bin` from [Hugging Face](https://huggingface.co/ggerganov/whisper.cpp/tree/main) into `whisper`.
+
+`vocab.txt`, next to `apex.exe`, lists names that speech should recognise (app names, people, companies). Edit it to suit you.
+
+## Using it
 
 | To do this | Do this |
 |---|---|
@@ -95,7 +126,7 @@ After a command finishes, say "save that as" and a name ("save that as weekly re
 Ask Apex to play 2048 and the AI opens the game, then hands it to Apex's own player (the `play2048` step) instead of choosing each move itself. Apex finds the 4 by 4 board in a picture of the window, learns each tile color once by reading its number (OCR), and picks every move with an expectimax search (the approach of nneonneo's 2048 AI). It plays about 7 moves a second and stops at the 2048 tile (or plays on, with keep_going). In Chrome it works in the background; in other browsers it borrows the keyboard. A recorded win: 1006 moves in 141 s, score 20,468, 4 AI turns and $0.03 (`node bench\play-2048.js`, with Apex in `--serve` mode).
 
 ## Reading text from pictures
-Some windows don't describe their buttons to Windows: games, canvases, pictures, remote desktops and some web pages. When a window lists fewer than four controls, Apex reads the words in a picture of it with Windows' own text recognition, on this PC, and gives the AI each phrase with its position. The AI can then click words without being sent an image. It can also ask for this on any window. Clicks aimed at a word it read are checked against those words like other clicks.
+Some windows don't describe their buttons to Windows: games, canvases, pictures, remote desktops and some web pages. When a window lists fewer than four controls, Apex reads the words in a picture of it with Windows' own text recognition, locally, and gives the AI each phrase with its position. The AI can then click words without being sent an image. It can also ask for this on any window. Clicks aimed at a word it read are checked against those words like other clicks.
 
 ## Lessons
 When the AI works out something about an app that will make it quicker next time ("in this game, type the number after clicking the square"), it saves it as a lesson. Lessons come back with your commands whenever it works in that app, up to 8 per app. You can also ask it to remember how you like something done. Things that hold everywhere ("sign my emails Sam", "use metric") are kept as preferences, up to 12, and go with every command.
@@ -112,7 +143,7 @@ Normally the AI reads the screen as text: the names of buttons, fields and lists
 | On | A screenshot with every command and after every batch of steps. |
 | Live | Apex also checks the screen about once a second and keeps the frames where something changed. Each command carries the last few changes (up to 20 seconds back) plus the screen now, and each batch of steps returns what changed while it ran. The closest thing to a live view. |
 
-A Steps picture is only as big as the window, about 250 to 800 tokens. Full-screen images cost roughly 1,500 tokens each, so On and Live are slower and use your plan or credit faster. Live frames stay in memory for a minute at most and leave the PC only with a command. Apex's own bar never appears in them. The setting is remembered.
+A Steps picture is only as big as the window, about 250 to 800 tokens. Full-screen images cost roughly 1,500 tokens each, so On and Live are slower and use your plan or credit faster. Live frames stay in memory for a minute at most and are only sent with a command. Apex's own bar never appears in them. The setting is remembered.
 
 ## Tray icon
 Apex lives in the system tray (the dot with a microphone). Its colour follows the bar: grey when idle, green while listening, orange while working, amber when it needs you. Click it to show or hide the bar; right-click for the model, permissions, recent commands, voice, the data folder and Quit. While the bar is hidden, a notification pops up when a command finishes, and the bar comes back by itself whenever it needs an answer.
@@ -170,16 +201,21 @@ A short list is refused even in Unrestricted: typing or opening commands that wi
 The button check works from names, so an unlabelled or oddly named button can slip past it. Watch it on anything that matters.
 
 ## Where your data goes
-- Audio is transcribed on this PC by Whisper and never leaves it.
-- Every command sends the AI the text of the active window, the titles of your open windows and a picture of the window after each batch of steps (Vision Steps, the default; turn Vision off to send none) or the whole screen (On or Live). Close anything you don't want included.
-- `%LOCALAPPDATA%\Apex\history.json` keeps your last 200 commands and their replies, on this PC only. Clear it from the History panel.
-- `%LOCALAPPDATA%\Apex\log.txt` keeps timings and step types, not content, and is cleared at each start. Test runs also log the commands and replies.
-- `%LOCALAPPDATA%\Apex\timings.jsonl` keeps how long each part of each command took, with no words. `lessons.json` keeps the AI's lessons about your apps; they go to the AI with commands for that app. History's last five finished commands go to the AI at the start of each conversation. `routines.json` keeps your saved routines: the steps, the names of the buttons and fields they use, and any text they type. They stay on this PC.
+Apex keeps its files in `%LOCALAPPDATA%\Apex` (the tray icon's menu can open it). The files stay on your computer; the parts that go to the AI with your commands are listed below.
 
+- Audio is transcribed locally by Whisper and never leaves your computer.
+- Every command sends the AI the text of the active window, the titles of your open windows and a picture of the window after each batch of steps (Vision Steps, the default; turn Vision off to send none) or the whole screen (On or Live). Close anything you don't want included.
+- `history.json` keeps your last 200 commands and their replies, on your computer only. Clear it from the History panel.
+- `log.txt` keeps timings and step types, not content, and is cleared at each start. Test runs also log the commands and replies.
+- `timings.jsonl` keeps how long each part of each command took, with no words. `lessons.json` keeps the AI's lessons about your apps; they go to the AI with commands for that app. History's last five finished commands go to the AI at the start of each conversation. `routines.json` keeps your saved routines: the steps, the names of the buttons and fields they use, and any text they type. They stay on your computer.
 - Text goes in by pasting, so Apex borrows your clipboard for a moment and puts back what was there. If it can't put it back, it types slowly instead.
 
-## Changing it
+## Building and changing it
+- `src\`: the code (C#, WPF). Run `build.ps1` after changing it.
 - `vocab.txt`: names that speech should recognise.
-- `src\`: the code. Run `build.ps1` afterwards; it uses the compiler built into Windows.
-- To test a build beside the copy you use every day, set `APEX_INSTANCE=dev` first: that copy has its own data folder (`%LOCALAPPDATA%\Apex-dev`) and doesn't clash with the running one.
 - The safety lists are at the top of `src\Desktop.cs`.
+- To run a test build beside your everyday copy, set `APEX_INSTANCE=dev` first. That copy gets its own data folder (`%LOCALAPPDATA%\Apex-dev`) and doesn't clash with the running one.
+- `bench\` has the benchmark drivers (MiniWoB, NYT Sudoku, 2048), and `demo\` has test pages and recording scripts.
+
+## License
+MIT. See [LICENSE](LICENSE).
