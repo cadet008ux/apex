@@ -1,1 +1,1 @@
-Outlook, Teams, Excel, Notepad, Power BI, Fabric, McLeod, Samsara, SSRS, Claude.
+Outlook, Teams, Excel, Word, PowerPoint, OneNote, OneDrive, Notepad, File Explorer, Chrome, Edge, Firefox, Gmail, Slack, Zoom, Spotify, YouTube, GitHub, VS Code, Claude.
