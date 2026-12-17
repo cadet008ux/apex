@@ -261,9 +261,23 @@ namespace Apex
         // In packets of real keystrokes, checking between packets that the window still has focus.
         void Keys(string text, IntPtr w, int epoch)
         {
+            // A spreadsheet opens a cell for editing on its first key, and keys that arrive in the same burst can be lost
+            // (Excel dropped the start of almost every row). So there, each cell's first key goes alone, with a moment to open
+            // the cell, and Tab and Enter get a moment to move.
+            bool grid = Grids.Contains(Native.ProcName(w)); bool cellStart = true;
+            for (int i = 0; grid && i < text.Length; )
+            {
+                Check(epoch); if (!Native.SameWindow(Native.GetForegroundWindow(), w)) throw new StepException("Another window took focus after " + i + " characters, so typing stopped.");
+                char c = text[i];
+                if (c == '\t' || c == '\n') { i += Native.Chars(text, i, 1); Pause(60, epoch); cellStart = true; continue; }
+                if (cellStart) { i += Native.Chars(text, i, 1); Pause(120, epoch); cellStart = false; continue; }
+                int end = text.IndexOfAny(new[] { '\t', '\n' }, i); if (end < 0) end = text.Length;
+                i += Native.Chars(text, i, Math.Min(32, end - i)); Thread.Sleep(3);
+            }
+            if (grid) return;
             for (int i = 0; i < text.Length; )
             {
-                Check(epoch); if (Native.GetForegroundWindow() != w) throw new StepException("Another window took focus after " + i + " characters, so typing stopped.");
+                Check(epoch); if (!Native.SameWindow(Native.GetForegroundWindow(), w)) throw new StepException("Another window took focus after " + i + " characters, so typing stopped.");
                 i += Native.Chars(text, i, 32); Thread.Sleep(3);
             }
         }
@@ -412,7 +426,7 @@ namespace Apex
                     var s = raw as Dictionary<string, object>; n++;
                     if (s == null) { o.AppendLine(n + ". FAILED: a step must be an object"); failed = true; break; }
                     string a = Json.Str(s, "do");
-                    try { Check(epoch); AimNote = null; Touched = null; string r = Step(a, s, epoch); o.AppendLine(n + ". ok " + r + (AimNote != null ? " (" + AimNote + ")" : "")); Record(a, s); Log.Write("step " + a + " ok " + Clip(Json.Text(s), 160)); if (Did != null && a != "wait") Did(Past(a, s, r)); }
+                    try { Check(epoch); AimNote = null; Touched = null; string r = Step(a, s, epoch); FollowNewWindow(); o.AppendLine(n + ". ok " + r + (AimNote != null ? " (" + AimNote + ")" : "")); Record(a, s); Log.Write("step " + a + " ok " + Clip(Json.Text(s), 160)); if (Did != null && a != "wait") Did(Past(a, s, r)); }
                     catch (OperationCanceledException) { Log.Write("step " + a + " stopped"); return o + (n + ". " + Stopped); }
                     catch (StepException e) { o.AppendLine(n + ". FAILED: " + e.Message); Log.Write("step " + a + " failed " + Clip(Json.Text(s), 160) + ": " + e.Message); failed = true; break; }
                     catch (ElementNotAvailableException) { o.AppendLine(n + ". FAILED: that control is gone. Use the new list below."); failed = true; break; }
@@ -521,12 +535,21 @@ namespace Apex
 
         void Ask(string what) { if (Mode == Permit.Free || approved) return; if (!Confirm(what)) throw new StepException("The user said no to: " + what + ". Don't retry it or work around it."); }
 
+        // Where a slow step spent its time: phases are marked as it goes, and logged when it took over 1.5 s.
+        readonly Stopwatch stepClock = new Stopwatch(); readonly List<string> phases = new List<string>();
+        void Phase(string name) { lock (phases) phases.Add(name + " " + stepClock.ElapsedMilliseconds); }
         string Step(string a, Dictionary<string, object> s, int epoch)
+        {
+            lock (phases) phases.Clear(); stepClock.Restart();
+            try { return StepNow(a, s, epoch); }
+            finally { if (stepClock.ElapsedMilliseconds > 1500) lock (phases) Log.Write("slow step " + a + " " + stepClock.ElapsedMilliseconds + " ms: " + string.Join(", ", phases.ToArray())); }
+        }
+        string StepNow(string a, Dictionary<string, object> s, int epoch)
         {
             string why = Json.Str(s, "why"); if (Doing != null) Doing(Describe(a, s));
             bool flagged = Json.Bool(s, "confirm");
             if (Mode == Permit.Look && a != "focus" && a != "scroll" && a != "wait" && a != "hover") throw new StepException("Look only mode is on, so nothing can be clicked, typed or opened. Use point to show the user instead.");
-            if (a != "wait") Before();
+            if (a != "wait") Before(); Phase("ready");
             if (a == "play2048") return Play2048(s, epoch);
             string opened; if (a == "click" && HoverOpens(s, epoch, out opened)) return opened;
             // After a hover opened a web menu, its items follow the pointer: a click that doesn't move it there picks the
@@ -596,23 +619,25 @@ namespace Apex
                         string label; Item it; var p = Locate(s, out label, out it, true); GuardClick(p, label, it, false, why); Check(epoch);
                         Show(it, p); Native.Move(p.X, p.Y); Native.Button(false, false); Native.Button(false, true); Pause(30, epoch);
                     }
-                    else NotOmnibox(Focused(), Native.GetForegroundWindow());
-                    GuardKeys(text.Contains("\n"), text, flagged, false);
-                    IntPtr w = Native.GetForegroundWindow();
+                    else NotOmnibox(Native.GetForegroundWindow(), Focused);
+                    Phase("aimed"); GuardKeys(text.Contains("\n"), text, flagged, false); Phase("guarded");
+                    IntPtr w = Native.GetForegroundWindow(); Native.InputReady(w, 800);
                     if (Json.Bool(s, "clear")) { Check(epoch); Native.Chord(Native.ParseChord("ctrl+a")); Pause(30, epoch); }
-                    string before = Field(); bool pasted = false;
-                    if (before != null && !Terminals.Contains(Native.ProcName(w)))
+                    string before = Field(); bool pasted = false; Phase("field read");
+                    // Pasting is quicker, but in a spreadsheet a pasted line fills the row and stays there, while typed Tab and
+                    // Enter move from cell to cell. Text with tabs means moving between cells or fields too, so it is typed.
+                    if (before != null && !Terminals.Contains(Native.ProcName(w)) && !Grids.Contains(Native.ProcName(w)) && !text.Contains("\t"))
                     {
                         using (var clip = Borrowed.Put(text))
                             if (clip != null) { Check(epoch); Native.Chord(Native.ParseChord("ctrl+v")); pasted = Landed(text, epoch) || Field() != before; }
                     }
-                    if (!pasted) Keys(text, w, epoch);
-                    bool ok = Landed(text, epoch); Settle(epoch, 60); return text.Length + " characters" + (ok ? "" : ", but the field does not show exactly that text. Check it before going on; undo and retype if it is garbled.");
+                    Phase(pasted ? "pasted" : "paste skipped"); if (!pasted) { Keys(text, w, epoch); Phase("keys sent"); }
+                    bool ok = Landed(text, epoch); Phase("read back"); Settle(epoch, 60); Phase("settled"); return text.Length + " characters" + (ok ? "" : ", but the field does not show exactly that text. Check it before going on; undo and retype if it is garbled.");
                 }
                 case "key":
                 {
                     string keys = Json.Str(s, "keys"); var ch = Native.ParseChord(keys); int times = Math.Max(1, Math.Min(50, Json.Int(s, "times", 1)));
-                    IntPtr w = Native.GetForegroundWindow(); string proc = Native.ProcName(w);
+                    IntPtr w = Native.GetForegroundWindow(); string proc = Native.ProcName(w); Native.InputReady(w, 800);
                     bool enter = ch.Contains(0x0D), alt = ch.Contains(0x12), ctrl = ch.Contains(0x11), letter = ch.Any(k => k >= 0x30 && k <= 0x5A);
                     if (Mode != Permit.Free && ch.Contains(0x5B) && (ch.Contains('R') || ch.Contains('X'))) throw new StepException("The Run box is off limits. Use open with an app name.");
                     bool sends = (enter && (ctrl || alt)) || (alt && ch.Contains('S') && Chat.Contains(proc));
@@ -990,10 +1015,13 @@ namespace Apex
         // Typing straight after ctrl+a replaces what was selected, so in the background it replaces the field's text too.
         DateTime selectAllAt; bool SelectedAll() { bool r = (DateTime.UtcNow - selectAllAt).TotalSeconds < 5; selectAllAt = DateTime.MinValue; return r; }
         static readonly Regex AddressBar = new Regex(@"^(address and search bar|search or enter (web )?address|address bar|search with google or enter address|search or enter an address)$", IC);
-        void NotOmnibox(AutomationElement f, IntPtr w)
+        // Only browsers have an address bar, so other apps are never asked where their focus is: in a slow app (Excel) that
+        // one question took 8 seconds before every typing step.
+        void NotOmnibox(IntPtr w, Func<AutomationElement> focus)
         {
-            if (f == null || !Browsers.Contains(Native.ProcName(w)) || (DateTime.UtcNow - toAddressBar).TotalSeconds < 20) return;
-            string n; try { if (f.Current.ControlType != ControlType.Edit) return; n = Clean(f.Current.Name); } catch { return; }
+            if (!Browsers.Contains(Native.ProcName(w)) || (DateTime.UtcNow - toAddressBar).TotalSeconds < 20) return;
+            string n = Slow.Get(w, delegate { try { var f = focus(); return f == null || f.Current.ControlType != ControlType.Edit ? null : Clean(f.Current.Name); } catch { return null; } }, 500, "where its focus is");
+            if (n == null) return;
             if (AddressBar.IsMatch(n)) throw new StepException("Focus is in the browser's address bar, not the page, so that text would become a web search. Name the field to type into with its id, or click it first. To type an address on purpose, press ctrl+l first, or use open.");
         }
         static string Where(IntPtr w) { string t = Native.Title(w); return t.Length > 0 ? Clip(t, 60) : Native.ProcName(w); }
@@ -1041,6 +1069,7 @@ namespace Apex
             Settle(epoch, 300, 4000); return done + (Native.GetForegroundWindow() == before ? " (no new window came forward yet)" : "");
         }
 
+        static readonly HashSet<string> Grids = new HashSet<string> { "excel", "et", "scalc", "soffice.bin" }; // spreadsheets
         static string Clean(string s) { return s == null ? "" : Regex.Replace(s, @"\s+", " ").Trim(); }
         public static string Clip(string s, int n) { return s.Length <= n ? s : s.Substring(0, n) + "…"; }
     }

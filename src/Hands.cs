@@ -29,10 +29,23 @@ namespace Apex
         // At the start of each request: the window the user was in when they asked.
         public void Claim()
         {
+            lock (known) { known.Clear(); foreach (var x in Native.AppWindows()) known.Add(x); }
             if (Pinned != IntPtr.Zero && Native.IsWindow(Pinned)) { LastApp = Pinned; AgentWin = OwnHands ? Pinned : IntPtr.Zero; return; }
             if (!OwnHands) { AgentWin = IntPtr.Zero; return; }
             IntPtr f = Native.GetForegroundWindow();
             AgentWin = f != IntPtr.Zero && Native.ProcName(f) != Native.Me ? f : (Native.IsWindow(LastApp) ? LastApp : IntPtr.Zero);
+        }
+
+        // Windows that were open when the request began. A step that opens a new window of the same app (ctrl+n in Excel, a
+        // new browser window) brings it to the front; the work then carries on there, not in the window it came from.
+        readonly HashSet<IntPtr> known = new HashSet<IntPtr>();
+        void FollowNewWindow()
+        {
+            if (!OwnHands || AgentWin == IntPtr.Zero) return;
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg == IntPtr.Zero || fg == AgentWin || Native.SameWindow(fg, AgentWin) || Native.ProcName(fg) != Native.ProcName(AgentWin)) return;
+            lock (known) { if (known.Contains(fg) || !Native.AppWindows().Contains(fg)) return; known.Add(fg); }
+            Log.Write("following the new window \"" + Clip(Native.Title(fg), 60) + "\""); AgentWin = fg;
         }
 
         // The top-level window under a point: one of the agent window's popups, or the window itself.
@@ -69,9 +82,9 @@ namespace Apex
                 {
                     string text = Json.Str(s, "text").Replace("\r\n", "\n"); bool clear = Json.Bool(s, "clear") || SelectedAll();
                     Item it = null; string label = "";
-                    if (slowApp) return null; // the real keyboard, without first asking the app where its focus is
+                    Phase("background type"); if (slowApp) return null; // the real keyboard, without first asking the app where its focus is
                     if (s.ContainsKey("x") && !s.ContainsKey("id")) return null;
-                    if (!s.ContainsKey("id")) NotOmnibox(AgentFocus(), AgentWin);
+                    if (!s.ContainsKey("id")) NotOmnibox(AgentWin, AgentFocus);
                     if (s.ContainsKey("id")) { Locate(s, out label, out it); GuardClick(Center(it), label, it, false, Json.Str(s, "why")); }
                     GuardKeys(text.Contains("\n"), text, Json.Bool(s, "confirm"), false);
                     Check(epoch); if (it != null) Show(it, Center(it));
@@ -329,6 +342,7 @@ namespace Apex
         {
             var sw = Stopwatch.StartNew();
             while (((DateTime.UtcNow - Native.LastPhysical).TotalMilliseconds < 700 && sw.ElapsedMilliseconds < 5000) || (UserBusy != null && UserBusy())) Pause(50, epoch);
+            Phase("waited for the user " + sw.ElapsedMilliseconds + " ms, borrowing at");
             IntPtr mine = Native.Popups(AgentWin).FirstOrDefault(h => Native.GetWindow(h, 4) == AgentWin); if (mine == IntPtr.Zero) mine = AgentWin;
             if (!lent) { Native.GetCursorPos(out lentCursor); lentUser = Native.GetForegroundWindow(); lentAt = DateTime.UtcNow; lent = true; BorrowCount++; }
             Borrowing = true; approved = true;
@@ -336,7 +350,8 @@ namespace Apex
             {
                 IntPtr fg = Native.GetForegroundWindow();
                 if (fg != AgentWin && fg != mine && !Native.Focus(mine)) throw new StepException("Windows would not bring the window forward.");
-                return f() + " (used the real mouse and keyboard)";
+                if (!Native.InputReady(mine, 800)) throw new StepException("The window came forward but didn't take the keyboard in time, so nothing was typed or clicked. Try again.");
+                Phase("window forward"); return f() + " (used the real mouse and keyboard)";
             }
             finally { approved = false; Borrowing = false; }
         }

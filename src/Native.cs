@@ -214,6 +214,22 @@ namespace Apex
         public static bool Contains(IntPtr h, int x, int y) { RECT r; return GetWindowRect(h, out r) && x >= r.L && x < r.R && y >= r.T && y < r.B; }
 
         // The window that keeps keyboard focus inside h's thread, even while h is in the background.
+        // Waits until the keyboard really goes to window h (or a popup it owns). Bringing a window forward finishes a moment
+        // after it is reported done, and keys sent in between land in the window that was in front before.
+        // The same window, or a popup it owns (Excel shows small ones while a cell is edited).
+        public static bool SameWindow(IntPtr a, IntPtr b) { return a == b || (a != IntPtr.Zero && b != IntPtr.Zero && GetAncestor(a, 3) == GetAncestor(b, 3)); }
+        public static bool InputReady(IntPtr h, int ms)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew(); IntPtr root = GetAncestor(h, 3);
+            while (true)
+            {
+                var i = new GUITHREADINFO(); i.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+                if (GetGUIThreadInfo(0, ref i) && i.hwndActive != IntPtr.Zero && (i.hwndActive == h || GetAncestor(i.hwndActive, 3) == root) && GetForegroundWindow() == i.hwndActive)
+                { if (sw.ElapsedMilliseconds > 0) System.Threading.Thread.Sleep(30); return true; }
+                if (sw.ElapsedMilliseconds >= ms) return false;
+                System.Threading.Thread.Sleep(15);
+            }
+        }
         public static IntPtr FocusIn(IntPtr h)
         {
             uint pid; var i = new GUITHREADINFO(); i.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
