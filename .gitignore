@@ -1,0 +1,14 @@
+# Build outputs
+*.exe
+dev/apex.exe
+
+# Large / generated / local-only
+backup/
+whisper/
+bench/work/
+bench/results-*.json
+showcase/work/
+showcase/video/
+deploy/
+.claude/settings.local.json
+.vercel/

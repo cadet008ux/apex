@@ -1,0 +1,12 @@
+[
+ {
+  "level": "easy",
+  "solved": true,
+  "ms": 73322,
+  "turns": "6",
+  "cost": 0.1845926,
+  "timedOut": false,
+  "reply": "I solved the puzzle. Every cell is filled, the timer has stopped at 1:21, and the number buttons are greyed out.",
+  "video": "showcase\\video\\nyt-sudoku-easy.mp4"
+ }
+]

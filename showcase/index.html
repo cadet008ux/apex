@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apex: talk to your PC</title>
+<link rel="icon" type="image/png" href="img/apex-icon.png">
+<style>
+  :root {
+    --bg: #171512; --panel: #211e1a; --panel-2: #2b2824; --line: #3a3630;
+    --ink: #efe9dd; --ink-2: #b9b1a2; --ink-3: #8a8276;
+    --amber: #e3b04b; --sage: #8fb08c; --clay: #c98a2e; --slate: #6f7fd0;
+    --good: #0aac23; --bad: #dc3c3d;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: var(--amber); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
+  h1, h2, h3 { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -0.02em; margin: 0; }
+  h2 { font-size: clamp(30px, 4vw, 44px); line-height: 1.1; font-weight: 650; }
+  h3 { font-size: 21px; font-weight: 600; }
+  .eyebrow { color: var(--amber); font-size: 14px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; margin-bottom: 14px; }
+  .lede { color: var(--ink-2); font-size: 19px; max-width: 720px; margin: 16px 0 0; }
+  section { padding: 110px 0 0; }
+
+  /* nav */
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(23,21,18,.82); backdrop-filter: blur(14px); border-bottom: 1px solid #2a2722; }
+  nav .wrap { display: flex; align-items: center; gap: 28px; height: 62px; }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 19px; color: var(--ink); text-decoration: none; }
+  .logo i { width: 28px; height: 28px; border-radius: 50%; background: url(img/apex-icon.png) center / cover no-repeat; box-shadow: 0 0 0 4px rgba(227,176,75,.15); }
+  nav .links { display: flex; gap: 22px; margin-left: auto; }
+  nav .links a { color: var(--ink-2); text-decoration: none; font-size: 15px; }
+  nav .links a:hover { color: var(--ink); }
+
+  /* hero */
+  .hero { padding-top: 90px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; }
+  .hero h1 { font-size: clamp(44px, 6.4vw, 78px); line-height: 1.0; font-weight: 700; }
+  .hero h1 em { font-style: normal; color: var(--amber); }
+  .hero p { color: var(--ink-2); font-size: 20px; margin: 24px 0 0; max-width: 560px; }
+  .cta { display: flex; gap: 14px; margin-top: 34px; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 13px 22px; border-radius: 12px; font-weight: 600; text-decoration: none; font-size: 16px; }
+  .btn.primary { background: var(--amber); color: #1c1710; }
+  .btn.ghost { background: var(--panel-2); color: var(--ink); border: 1px solid var(--line); }
+  .bar-shot { position: relative; }
+  .bar-shot img { width: 100%; display: block; filter: drop-shadow(0 30px 60px rgba(0,0,0,.55)); }
+  .bar-shot::before { content: ""; position: absolute; inset: -12% -8%; background: radial-gradient(closest-side, rgba(227,176,75,.20), transparent); z-index: -1; }
+  .voice { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; color: var(--ink-2); font-size: 15px; }
+  .wave { display: flex; gap: 3px; align-items: center; height: 22px; }
+  .wave span { width: 3px; border-radius: 2px; background: var(--amber); animation: wave 1.1s ease-in-out infinite; }
+  .wave span:nth-child(2){animation-delay:.12s}.wave span:nth-child(3){animation-delay:.24s}.wave span:nth-child(4){animation-delay:.36s}.wave span:nth-child(5){animation-delay:.48s}
+  @keyframes wave { 0%,100% { height: 5px } 50% { height: 22px } }
+  .kbd { white-space: nowrap; display: inline-block; padding: 1px 8px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--panel-2); font-size: 14px; color: var(--ink); }
+
+  /* hero numbers */
+  .numbers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; margin-top: 84px; }
+  .num { background: var(--panel); padding: 26px 26px 24px; }
+  .num b { display: block; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 44px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.05; }
+  .num span { color: var(--ink-2); font-size: 15px; display: block; margin-top: 6px; }
+
+  /* replay */
+  .player { display: grid; grid-template-columns: 300px 1fr; gap: 22px; margin-top: 40px; }
+  .tasks { display: flex; flex-direction: column; gap: 8px; }
+  .task { text-align: left; background: var(--panel); border: 1px solid var(--line); color: var(--ink); border-radius: 14px; padding: 12px 14px; cursor: pointer; font: inherit; font-size: 14px; line-height: 1.4; position: relative; overflow: hidden; }
+  .task:hover { border-color: #57503f; }
+  .task.on { border-color: var(--amber); background: #29241b; }
+  .task .t { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; font-size: 15px; }
+  .task .t small { color: var(--ink-2); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .task .q { color: var(--ink-2); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .task .prog { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--amber); width: 0; }
+  .screen { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
+  .chrome { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: #1c1a16; }
+  .chrome i { width: 11px; height: 11px; border-radius: 50%; background: #3d3830; }
+  .chrome .url { margin-left: 10px; flex: 1; background: var(--panel-2); border-radius: 8px; padding: 4px 12px; color: var(--ink-3); font-size: 13px; }
+  /* Frames are 960 px wide; the task and its score panel fill the top-left 560 × 362 px. */
+  .stage { position: relative; background: #fff; aspect-ratio: 560 / 362; overflow: hidden; }
+  .stage img { position: absolute; left: 0; top: 0; width: 171.43%; height: auto; background: #fff; }
+  .line { display: flex; gap: 12px; align-items: baseline; padding: 12px 16px; font-size: 16px; min-height: 50px; border-bottom: 1px solid var(--line); }
+  .line .who { flex: none; width: 74px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--amber); }
+  .line.reply { border-bottom: 0; border-top: 1px solid var(--line); min-height: 74px; color: var(--ink-3); }
+  .line.reply .who { color: var(--sage); }
+  .line.reply.show { color: var(--ink); }
+  .bubble { max-width: 78%; background: rgba(28,25,21,.93); color: var(--ink); border: 1px solid #4a443a; border-radius: 14px 14px 4px 14px; padding: 10px 14px; font-size: 15px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .bubble .who { color: var(--amber); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; display: block; margin-bottom: 2px; }
+  .hud { display: flex; align-items: center; gap: 16px; padding: 12px 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--ink-2); }
+  .hud button { background: var(--panel-2); color: var(--ink); border: 1px solid var(--line); border-radius: 9px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  .clock { font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; min-width: 64px; }
+  .track { flex: 1; height: 4px; background: var(--panel-2); border-radius: 2px; overflow: hidden; }
+  .track div { height: 100%; background: var(--amber); width: 0; }
+  .state { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .3 } }
+  .pass { color: #7fd58a; font-weight: 600; }
+  .note { color: var(--ink-3); font-size: 14px; margin-top: 14px; }
+
+  /* real apps */
+  .apps { display: grid; grid-template-columns: 230px 1fr; gap: 22px; margin-top: 40px; }
+  .appnav { display: flex; flex-direction: column; gap: 8px; }
+  .app { display: flex; gap: 12px; align-items: center; text-align: left; background: var(--panel); border: 1px solid var(--line); color: var(--ink); border-radius: 14px; padding: 10px 12px; cursor: pointer; font: inherit; position: relative; overflow: hidden; }
+  .app:hover { border-color: #57503f; }
+  .app.on { border-color: var(--amber); background: #29241b; }
+  .app img { width: 64px; height: 44px; object-fit: cover; object-position: top left; border-radius: 6px; flex: none; }
+  .app b { display: block; font-size: 15px; } .app small { color: var(--ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .app .prog { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--amber); width: 0; }
+  .vstage { background: #0e0d0b; display: grid; place-items: center; }
+  .vstage video { width: 100%; max-height: 640px; display: block; object-fit: contain; }
+  .subsec { margin-top: 70px; }
+  #aReplyText { white-space: pre-line; }
+  .subh { font-size: 26px; }
+  .lede.small { font-size: 17px; }
+  /* how */
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 44px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px; }
+  .card .n { width: 34px; height: 34px; border-radius: 10px; background: var(--panel-2); color: var(--amber); display: grid; place-items: center; font-weight: 700; margin-bottom: 16px; }
+  .card p { color: var(--ink-2); margin: 10px 0 0; font-size: 16px; }
+  .code { margin-top: 16px; background: #15130f; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font: 13px/1.6 "Cascadia Mono", Consolas, monospace; color: var(--ink-2); white-space: pre; overflow-x: auto; }
+  .code b { color: var(--amber); font-weight: 500; } .code u { color: var(--sage); text-decoration: none; }
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 18px; }
+  .meter { margin-top: 16px; }
+  .meter .row { display: grid; grid-template-columns: 210px 1fr 90px; align-items: center; gap: 14px; margin: 10px 0; font-size: 15px; }
+  .meter .row span:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+  .meter .bar { height: 14px; border-radius: 0 4px 4px 0; }
+
+  /* bench */
+  .bench-top { display: grid; grid-template-columns: 330px 1fr; gap: 22px; margin-top: 40px; align-items: start; }
+  .score { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; }
+  .score b { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 76px; line-height: 1; font-weight: 700; letter-spacing: -0.04em; display: block; }
+  .score .sub { color: var(--ink-2); margin-top: 8px; }
+  .score dl { margin: 22px 0 0; display: grid; grid-template-columns: 1fr auto; gap: 9px 12px; font-size: 15px; }
+  .score dt { color: var(--ink-2); } .score dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .legend { display: flex; gap: 18px; font-size: 14px; color: var(--ink-2); margin-bottom: 12px; align-items: center; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
+  .cell { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px 10px; font-size: 13px; position: relative; cursor: default; }
+  .cell:hover { border-color: #6a6150; }
+  .cell .top { display: flex; align-items: center; gap: 6px; }
+  .cell .ic { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 800; color: #fff; flex: none; }
+  .cell .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .cell .ms { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .cell .tb { height: 4px; margin-top: 7px; border-radius: 0 2px 2px 0; background: var(--clay); opacity: .85; }
+  .cell.fail { border-color: rgba(220,60,61,.5); }
+  .tip { position: fixed; z-index: 50; pointer-events: none; background: #0f0e0c; border: 1px solid #4a443a; border-radius: 10px; padding: 9px 12px; font-size: 13px; max-width: 320px; box-shadow: 0 12px 30px rgba(0,0,0,.5); display: none; }
+  .tip b { display: block; margin-bottom: 2px; }
+  details { margin-top: 16px; color: var(--ink-2); font-size: 14px; }
+  summary { cursor: pointer; }
+  table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  .spec { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .spec span { background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 14px; color: var(--ink-2); }
+
+  /* speed chart */
+  .speed { display: grid; grid-template-columns: 1fr 360px; gap: 22px; margin-top: 40px; align-items: start; }
+  .chart { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px; }
+  .chart .grp { display: grid; grid-template-columns: 170px 1fr; gap: 14px; align-items: center; padding: 9px 0; }
+  .chart .lbl { font-size: 15px; }
+  .chart .bars { display: flex; flex-direction: column; gap: 3px; position: relative; }
+  .chart .b { height: 12px; border-radius: 0 4px 4px 0; position: relative; }
+  .chart .b:hover { filter: brightness(1.15); }
+  .chart .v { position: absolute; left: calc(100% + 8px); top: -3px; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .chart .axis { display: grid; grid-template-columns: 170px 1fr; gap: 14px; margin-top: 8px; }
+  .chart .ticks { position: relative; height: 18px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+  .chart .ticks span { position: absolute; top: 4px; transform: translateX(-50%); }
+
+  /* features */
+  .feat { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 44px; }
+  .feat .card img { width: 100%; display: block; margin-top: 20px; border-radius: 14px; }
+  .mini { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 22px; }
+  .mini .card h3 { font-size: 18px; }
+  .big { display: block; font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 46px; font-weight: 650; letter-spacing: -0.03em; line-height: 1.1; margin-top: 12px; color: var(--amber); }
+  .speed { margin-top: 22px; }
+
+  footer { margin-top: 120px; border-top: 1px solid #2a2722; padding: 40px 0 60px; color: var(--ink-3); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 30px; flex-wrap: wrap; }
+  .start { margin-top: 22px; }
+
+  @media (max-width: 920px) {
+    .hero, .player, .apps, .bench-top, .speed, .feat, .compare { grid-template-columns: 1fr; }
+    .steps, .mini { grid-template-columns: 1fr; }
+    .numbers { grid-template-columns: 1fr 1fr; }
+    nav .links { display: none; }
+    .meter .row { grid-template-columns: 130px 1fr 80px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .wave span, .dot { animation: none; } html { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="logo" href="#top"><i></i>Apex</a>
+  <div class="links"><a href="#watch">Watch it work</a><a href="#how">How it works</a><a href="#benchmark">Benchmark</a><a href="#speed">Speed</a><a href="#features">Features</a></div>
+</div></nav>
+
+<header class="wrap hero" id="top">
+  <div>
+    <div class="voice"><div class="wave"><span></span><span></span><span></span><span></span><span></span></div>Hold <span class="kbd">Right Ctrl</span> and say what you want done</div>
+    <h1>Talk to your PC.<br><em>It does the clicking.</em></h1>
+    <p>Apex is a voice agent for Windows. Say what you want, and Claude clicks, types and scrolls through your apps for you, in the background, so you keep your own mouse and keyboard. Or hand it full control and watch it drive.</p>
+    <div class="cta"><a class="btn primary" href="#watch">Watch it work</a><a class="btn ghost" href="#benchmark">See the benchmark</a></div>
+  </div>
+  <div class="bar-shot"><img src="img/done.png" alt="The Apex bar after a command: Done. The count now reads 2, Night mode is on, and the name box has Ada in it."></div>
+</header>
+
+<div class="wrap">
+  <div class="numbers" id="numbers"></div>
+</div>
+
+<section id="watch"><div class="wrap">
+  <div class="eyebrow">Watch it work</div>
+  <h2>Everyday jobs, in the apps you already use.</h2>
+  <p class="lede">One command each, recorded straight off the screen at real speed, from a quick sum to a full mortgage calculator with a 360-month schedule, built in about two minutes. The clock starts the moment the command is given.</p>
+  <div class="apps">
+    <div class="appnav" id="appnav"></div>
+    <div class="screen">
+      <div class="line said"><span class="who">You said</span><span id="aSaid"></span></div>
+      <div class="vstage"><video id="vid" muted playsinline preload="auto"></video></div>
+      <div class="line reply" id="aReply"><span class="who">Apex</span><span id="aReplyText"></span></div>
+      <div class="hud">
+        <button id="aPlay">Pause</button>
+        <span class="clock" id="aClock">0.0 s</span>
+        <div class="track"><div id="aTrack"></div></div>
+        <span class="state" id="aState"></span>
+      </div>
+    </div>
+  </div>
+</div></section>
+
+<section id="how"><div class="wrap">
+  <div class="eyebrow">How it works</div>
+  <h2>It reads your apps like you do, not as pixels.</h2>
+  <p class="lede">Most computer-use agents send the AI a screenshot and click at coordinates. Apex reads the window's real controls through Windows' accessibility layer, acts on them directly, and checks the result.</p>
+  <div class="steps">
+    <div class="card"><div class="n">1</div><h3>Hear</h3><p>Hold Right Ctrl and talk, or tap it and pause when you're done. Speech is turned into text on your PC by a local Whisper model. You can also just type.</p></div>
+    <div class="card"><div class="n">2</div><h3>Read</h3><p>Apex lists the buttons, fields and lists in the window as short text with an id for each, so the AI knows exactly what it can click.</p>
+      <div class="code"><b>3</b> button "Add one"
+<b>4</b> checkbox "Night mode" <u>[off]</u>
+<b>5</b> edit "Your name"
+<b>7</b> listitem "Cherry"</div></div>
+    <div class="card"><div class="n">3</div><h3>Act</h3><p>The AI writes a batch of steps, and each one starts the moment it's written, while the AI is still writing the next. Apex waits only until the window stops changing, then sends back the new control list plus a small picture of the window.</p>
+      <div class="code">{ do: "click", id: <b>3</b> }
+{ do: "type",  id: <b>5</b>, text: "Ada" }
+{ do: "click", id: <b>7</b> }</div></div>
+  </div>
+  <div class="compare">
+    <div class="card"><h3>What the AI has to read each turn</h3>
+      <div class="meter" id="tokens"></div>
+</div>
+    <div class="card"><h3>Your mouse stays yours</h3>
+      <p>Apex stays in the window you asked about, even after you switch away. It presses controls, fills in fields and sees its window even when it's behind yours.</p>
+      <p>Web pages in Chrome, Edge and apps like VS Code and Slack take its clicks, drags, scrolling and keys straight from Apex too, so <b id="ownCount">most</b> benchmark tasks never touched the mouse at all. For the few things that need a real mouse, it waits until you pause, borrows it for a moment and hands it straight back.</p></div>
+  </div>
+</div></section>
+
+<section id="benchmark"><div class="wrap">
+  <div class="eyebrow">Benchmark</div>
+  <h2>93% on MiniWoB++, about 3 seconds a task.</h2>
+  <p class="lede">MiniWoB++ is a long-standing benchmark for agents that use a computer: small web tasks that each score themselves. Apex ran 58 tasks in Chrome on a real Windows desktop, working from the instruction alone, with no access to the page's code.</p>
+  <div class="bench-top">
+    <div class="score" id="score"></div>
+    <div>
+      <div class="legend"><span><i class="sw" style="background:var(--good)"></i>✓ Passed</span><span><i class="sw" style="background:var(--bad)"></i>✕ Failed</span><span><i class="sw" style="background:var(--clay)"></i>Bar: time to finish (scale 0–35 s)</span></div>
+      <div class="grid" id="grid"></div>
+      <details><summary>Show as a table</summary><table id="table"></table></details>
+    </div>
+  </div>
+  <div class="spec"><span>58 tasks</span><span>One attempt each</span><span>Claude Sonnet 5.5</span><span>Scored by each task page</span><span>No time limit</span><span>Working in the background</span><span>Human average about 93%</span></div>
+
+
+<div class="subsec" id="replay">
+  
+  <h3 class="subh">Benchmark tasks, at real speed</h3>
+  <div class="player">
+    <div class="tasks" id="tasks"></div>
+    <div class="screen">
+      <div class="chrome"><i></i><i></i><i></i><div class="url" id="url">miniwob/…</div></div>
+      <div class="line said"><span class="who">You said</span><span id="said"></span></div>
+      <div class="stage" id="stage"><img id="frame" alt=""></div>
+      <div class="line reply" id="reply"><span class="who">Apex</span><span id="replyText"></span></div>
+      <div class="hud">
+        <button id="play" aria-label="Pause">Pause</button>
+        <span class="clock" id="clock">0.0 s</span>
+        <div class="track"><div id="track"></div></div>
+        <span class="state" id="state"></span>
+      </div>
+    </div>
+  </div>
+</div>
+</div></section>
+
+<section id="speed"><div class="wrap">
+  <div class="eyebrow">Speed</div>
+  <h2>No waiting it doesn't need.</h2>
+  <p class="lede">Simple commands skip the AI entirely. Steps start while the AI is still writing them. And Apex watches the window and moves on the instant it settles, instead of waiting a fixed time.</p>
+  <div class="mini">
+    <div class="card"><h3>Quick commands, no AI</h3><div class="meter" id="quick"></div><p>"Scroll down", "next tab", "zoom in", "press ctrl t", "type hello", "open Excel", "again". They run on your PC in a fraction of a second, for free.</p></div>
+    <div class="card"><h3>Acts while the AI writes</h3><b class="big" id="earlyPct">74%</b><p>of steps on the benchmark started before the AI had finished writing its batch, so the first click lands a few hundred milliseconds sooner.</p></div>
+    <div class="card"><h3>Every second accounted for</h3><b class="big">90%</b><p>of a command's time is the AI thinking. Apex times each part of every command, and a speed report in the tray shows where yours went.</p></div>
+  </div>
+  <div class="speed">
+    <div class="chart" id="speedChart" role="img" aria-label="Time per action before and after the change, in milliseconds."></div>
+    <div class="card"><h3>Up to 2.8× faster per action</h3>
+      <p>Each time covers doing the action, waiting for the window and reading it back, before the AI's next move.</p>
+      <p>Typing 400 characters takes 154 ms, the same as typing 30.</p></div>
+  </div>
+</div></section>
+
+<section id="features"><div class="wrap">
+  <div class="eyebrow">Features</div>
+  <h2>Built for people who want the AI to actually do things.</h2>
+  <div class="feat">
+    <div class="card"><h3>Vision, when you want it</h3><p>Off reads text only. Steps sends a small picture of the window after each batch of steps. On and Live add full screenshots and a short video of recent changes, for images, video and games.</p><img src="img/vision.png" alt="The Vision picker in Apex with Off, Steps, On and Live."></div>
+    <div class="card"><h3>You set the leash</h3><p>Pick how much it can do without asking, from look-only to fully Unrestricted. Esc twice stops it at any setting.</p><img src="img/mode.png" alt="The permissions picker: Look only, Ask every time, Ask if risky, Auto, Unrestricted."></div>
+  </div>
+  <div class="mini">
+    <div class="card"><h3>Full control, when you want it</h3><p>Hand it your real mouse and keyboard and it drives like a person, in any app. Say "take full control", and "give me back the mouse" when you're done. Esc twice still stops it.</p></div>
+    <div class="card"><h3>Gets itself unstuck</h3><p>If its steps stop changing anything, Apex tells it to try another way and passes the rest of the job to a stronger model. What it learns about an app, it remembers for next time.</p></div>
+    <div class="card"><h3>Pause, correct, carry on</h3><p>Say "wait" and it freezes mid-task; "go on" picks it back up. Talk over it at any point and your new words replace the old plan.</p></div>
+    <div class="card"><h3>Your choice of model</h3><p>Use your Claude plan through Claude Code, or a model with an API key from Anthropic or another provider.</p></div>
+    <div class="card"><h3>History and tray</h3><p>Rerun recent commands with one click, start a new conversation, or keep it tucked away in the tray. Ctrl+Alt+Space opens a box to type a command.</p></div>
+    <div class="card"><h3>Just an .exe</h3><p>One small Windows program built with the C# compiler that comes with Windows. Nothing to install and no cloud service of its own.</p></div>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <div><a class="logo" href="#top"><i></i>Apex</a><div class="start">Build: <span class="kbd">.\build.ps1</span>, then run <span class="kbd">apex.exe</span>.</div></div>
+  <div>Benchmark run on 16 December 2026 · MiniWoB++ by the Farama Foundation</div>
+</div></footer>
+
+<div class="tip" id="tip"></div>
+<script src="data.js"></script>
+<script src="replay.js"></script>
+<script src="clips.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const B = window.BENCH, R = window.REPLAY;
+const passed = B.filter(r => r.ok).length, times = B.map(r => r.ms).sort((a, b) => a - b);
+const median = times[times.length >> 1], mean = times.reduce((a, b) => a + b, 0) / times.length;
+const turns = B.map(r => r.turns).sort((a, b) => a - b)[B.length >> 1];
+const pct = (100 * passed / B.length).toFixed(1);
+const nice = t => t.replace(/-/g, ' ');
+
+// hero numbers
+$('numbers').innerHTML = [
+  [pct + '%', 'of 58 MiniWoB++ tasks passed'],
+  [(median / 1000).toFixed(1) + ' s', 'median per task, from command to done'],
+  ['0.2 s', 'for quick commands like "scroll down", no AI needed'],
+  [B.filter(r => r.own).length + ' of 58', 'benchmark tasks done without touching your mouse'],
+].map(([b, s]) => `<div class="num"><b>${b}</b><span>${s}</span></div>`).join('');
+
+// ---------- real apps ----------
+const C = window.CLIPS, names = { 'excel-mortgage': 'Excel: mortgage', word: 'Word', excel: 'Excel: budget', powerpoint: 'PowerPoint', explorer: 'File Explorer', calculator: 'Calculator', '2048': '2048 in Chrome' };
+const vid = $('vid'); let ac = 0;
+$('appnav').innerHTML = C.map((c, i) => `<button class="app" data-i="${i}"><img src="video/web/${c.id}.jpg" alt=""><span><b>${names[c.id]}</b><small>${(c.ms / 1000).toFixed(1)} s · ${c.turns} AI turns</small></span><div class="prog"></div></button>`).join('');
+document.querySelectorAll('.app').forEach(b => b.onclick = () => playApp(+b.dataset.i));
+function playApp(i) {
+  ac = i; const c = C[i];
+  document.querySelectorAll('.app').forEach((b, k) => { b.classList.toggle('on', k === i); b.querySelector('.prog').style.width = '0'; });
+  $('aSaid').textContent = c.say; $('aReply').classList.remove('show'); $('aReplyText').textContent = 'Working on it…';
+  vid.innerHTML = `<source src="video/web/${c.id}.webm" type="video/webm"><source src="video/web/${c.id}.mp4" type="video/mp4">`;
+  vid.setAttribute('aria-label', 'Apex working in ' + names[c.id]); vid.load(); vid.play().catch(() => {}); $('aPlay').textContent = 'Pause';
+}
+vid.ontimeupdate = () => {
+  const c = C[ac], el = vid.currentTime * 1000 + (c.start || 0), t = Math.min(el, c.ms), done = el >= c.ms;
+  $('aClock').textContent = (t / 1000).toFixed(1) + ' s'; $('aTrack').style.width = (100 * t / c.ms) + '%';
+  document.querySelectorAll('.app')[ac].querySelector('.prog').style.width = (100 * t / c.ms) + '%';
+  $('aReply').classList.toggle('show', done); $('aReplyText').textContent = done ? c.reply : 'Working on it…';
+  $('aState').innerHTML = done ? '<span class="pass">✓ Done</span>' : '<span class="dot"></span> Working';
+};
+vid.onended = () => setTimeout(() => { if (vid.ended) playApp((ac + 1) % C.length); }, 3500);
+$('aPlay').onclick = () => { if (vid.paused) { vid.play(); $('aPlay').textContent = 'Pause'; } else { vid.pause(); $('aPlay').textContent = 'Play'; } };
+playApp(0);
+
+// ---------- replay ----------
+const imgs = R.map(t => t.frames.map(f => { const i = new Image(); i.src = 'replay/' + f.f; return i; }));
+let cur = 0, start = 0, paused = false, pausedAt = 0, raf = 0;
+$('tasks').innerHTML = R.map((t, i) => `<button class="task" data-i="${i}"><div class="t">${nice(t.task)}<small>${(t.ms / 1000).toFixed(1)} s</small></div><div class="q">${esc(t.query)}</div><div class="prog"></div></button>`).join('');
+document.querySelectorAll('.task').forEach(b => b.onclick = () => show(+b.dataset.i));
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
+function show(i) {
+  cur = i; const t = R[i];
+  document.querySelectorAll('.task').forEach((b, k) => { b.classList.toggle('on', k === i); b.querySelector('.prog').style.width = '0'; });
+  $('said').textContent = t.query; $('replyText').textContent = t.reply; $('reply').classList.remove('show');
+  $('url').textContent = 'miniwob/' + t.task + '.html';
+  $('frame').src = 'replay/' + t.frames[0].f; $('frame').alt = 'The ' + nice(t.task) + ' task page while Apex works on it.';
+  start = performance.now(); pausedAt = 0; if (paused) pausedAt = 0.001;
+  cancelAnimationFrame(raf); raf = requestAnimationFrame(tick);
+}
+function tick(now) {
+  const t = R[cur], len = t.ms, hold = 3200;
+  let el = paused ? pausedAt : now - start;
+  if (paused && !pausedAt) pausedAt = el;
+  const vis = Math.min(el, len);
+  let f = 0; for (let k = 0; k < t.frames.length; k++) if (t.frames[k].t <= vis) f = k;
+  const src = 'replay/' + t.frames[f].f; if (!$('frame').src.endsWith(src)) $('frame').src = src;
+  $('clock').textContent = (vis / 1000).toFixed(1) + ' s';
+  $('track').style.width = (100 * vis / len) + '%';
+  document.querySelectorAll('.task')[cur].querySelector('.prog').style.width = (100 * vis / len) + '%';
+  const done = el >= len;
+  $('reply').classList.toggle('show', done); $('replyText').textContent = done ? t.reply : 'Working on it…';
+  $('state').innerHTML = done ? `<span class="pass">✓ Passed</span> · ${t.turns} AI turns` : '<span class="dot"></span> Working';
+  if (!paused && el >= len + hold) { show((cur + 1) % R.length); return; }
+  raf = requestAnimationFrame(tick);
+}
+$('play').onclick = () => {
+  if (paused) { paused = false; start = performance.now() - pausedAt; pausedAt = 0; $('play').textContent = 'Pause'; }
+  else { paused = true; pausedAt = performance.now() - start; $('play').textContent = 'Play'; }
+};
+show(0);
+
+// ---------- tokens ----------
+const tok = [['Apex control list', 241, 'var(--clay)'], ['Apex window picture', 257, 'var(--clay)'], ['Full-screen screenshot', 1398, 'var(--slate)']];
+$('tokens').innerHTML = tok.map(([n, v, c]) => `<div class="row"><span>${n}</span><div class="bar" style="width:${100 * v / 1400}%;background:${c}"></div><span>~${v.toLocaleString()}</span></div>`).join('');
+
+// ---------- benchmark ----------
+$('score').innerHTML = `<b>${passed}/${B.length}</b><div class="sub">${pct}% of tasks passed, each on its first and only try</div>
+  <dl><dt>Median time per task</dt><dd>${(median / 1000).toFixed(1)} s</dd><dt>Average time per task</dt><dd>${(mean / 1000).toFixed(1)} s</dd>
+  <dt>Median AI turns per task</dt><dd>${turns}</dd><dt>Tasks that never used your mouse</dt><dd>${B.filter(r => r.own).length} of ${B.length}</dd><dt>Cost of the whole run at list price</dt><dd>$1.75</dd><dt>Model</dt><dd>Claude Sonnet 5.5</dd></dl>`;
+const MAX = 35000;
+const order = B.slice().sort((a, b) => (a.ok === b.ok ? a.task.localeCompare(b.task) : a.ok ? 1 : -1));
+$('grid').innerHTML = order.map(r => `<div class="cell ${r.ok ? '' : 'fail'}" data-t="${r.task}"><div class="top"><span class="ic" style="background:${r.ok ? 'var(--good)' : 'var(--bad)'}">${r.ok ? '✓' : '✕'}</span><span class="nm">${nice(r.task)}</span><span class="ms">${(r.ms / 1000).toFixed(1)}s</span></div><div class="tb" style="width:${Math.max(2, 100 * Math.min(r.ms, MAX) / MAX)}%"></div></div>`).join('');
+const tip = $('tip');
+document.querySelectorAll('.cell').forEach(c => {
+  const r = B.find(x => x.task === c.dataset.t);
+  c.onmousemove = e => { tip.style.display = 'block'; tip.style.left = Math.min(e.clientX + 14, innerWidth - 340) + 'px'; tip.style.top = (e.clientY + 14) + 'px';
+    tip.innerHTML = `<b>${nice(r.task)} · ${r.ok ? '✓ passed' : '✕ failed'}</b>"${esc(r.query)}"<br>${(r.ms / 1000).toFixed(1)} s · ${r.turns} AI turns${r.own ? ' · never touched your mouse' : ''}`; };
+  c.onmouseleave = () => tip.style.display = 'none';
+});
+$('table').innerHTML = '<tr><th>Task</th><th>Instruction</th><th>Result</th><th class="r">Time</th><th class="r">AI turns</th></tr>' +
+  B.map(r => `<tr><td>${r.task}</td><td>${esc(r.query)}</td><td>${r.ok ? '✓ Passed' : '✕ Failed'}</td><td class="r">${(r.ms / 1000).toFixed(1)} s</td><td class="r">${r.turns}</td></tr>`).join('');
+
+// ---------- quick commands ----------
+$('ownCount').textContent = B.filter(r => r.own).length + ' of ' + B.length;
+const qk = [['Quick command', 0.26, 'var(--clay)'], ['Same words through the AI', 3.1, 'var(--slate)']];
+$('quick').innerHTML = qk.map(([n, v, c]) => `<div class="row" style="grid-template-columns:150px 1fr 56px"><span>${n}</span><div class="bar" style="width:${100 * v / 3.4}%;min-width:4px;background:${c}"></div><span>${v} s</span></div>`).join('');
+
+// ---------- speed ----------
+const sp = [['Click a button', 446, 162], ['Tick a checkbox', 442, 159], ['Type 30 characters', 371, 156], ['Type 400 characters', null, 154], ['Pick a list item', 470, 370], ['Scroll', 461, 328]];
+const SMAX = 500;
+let h = `<div class="legend"><span><i class="sw" style="background:var(--slate)"></i>Before</span><span><i class="sw" style="background:var(--clay)"></i>Now</span><span>Median of 20 runs, in milliseconds</span></div>`;
+h += sp.map(([n, a, b]) => `<div class="grp"><div class="lbl">${n}</div><div class="bars">
+  ${a ? `<div class="b" data-tip="${n}: ${a} ms before" style="width:${78 * a / SMAX}%;background:var(--slate)"></div>` : `<div style="height:12px;font-size:12px;color:var(--ink-3);line-height:12px">not measured before</div>`}
+  <div class="b" data-tip="${n}: ${b} ms now${a ? ', ' + Math.round(100 - 100 * b / a) + '% less' : ''}" style="width:${78 * b / SMAX}%;background:var(--clay)"><span class="v">${b} ms</span></div></div></div>`).join('');
+h += `<div class="axis"><div></div><div class="ticks">${[0, 100, 200, 300, 400, 500].map(v => `<span style="left:${78 * v / SMAX}%">${v}</span>`).join('')}</div></div>`;
+$('speedChart').innerHTML = h;
+document.querySelectorAll('#speedChart .b').forEach(b => {
+  b.onmousemove = e => { tip.style.display = 'block'; tip.style.left = (e.clientX + 14) + 'px'; tip.style.top = (e.clientY + 14) + 'px'; tip.textContent = b.dataset.tip; };
+  b.onmouseleave = () => tip.style.display = 'none';
+});
+</script>
+</body>
+</html>

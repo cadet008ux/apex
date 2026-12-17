@@ -1,0 +1,7 @@
+<!doctype html><html><head><title>Apex menu test</title>
+<link rel="stylesheet" href="file:///C:/Users/broli/Desktop/claude/bench-data/miniwob/miniwob/html/core/jquery-ui/jquery-ui.min.css">
+<script src="file:///C:/Users/broli/Desktop/claude/bench-data/miniwob/miniwob/html/core/jquery-ui/external/jquery/jquery.js"></script>
+<script src="file:///C:/Users/broli/Desktop/claude/bench-data/miniwob/miniwob/html/core/jquery-ui/jquery-ui.min.js"></script>
+<style>.ui-menu{width:90px}</style></head><body>
+<ul id="menu"><li><div>Alpha</div><ul><li><div>Beta</div></li><li><div>Gamma</div></li></ul></li><li><div>Delta</div></li></ul>
+<script>$('#menu').menu({select:function(e,ui){document.title='Apex menu test - picked '+ui.item.find('div').html()}});</script></body></html>

@@ -1,0 +1,13 @@
+<!doctype html><html><head><title>Apex chrome test</title><style>body{font:16px Segoe UI;margin:30px} #log{margin-top:12px;color:#555} canvas{border:1px solid #999;margin-top:10px}</style></head><body>
+<h2>Apex chrome test</h2>
+<p><span id="count">Count 0</span> <button id="add" onclick="n++;count.textContent='Count '+n;say('button')">Add one</button>
+ <a href="#" onclick="say('link');return false">A link</a></p>
+<p><label><input type="checkbox" id="night" onchange="say('checkbox '+this.checked)"> Night mode</label></p>
+<p><input id="name" aria-label="Your name" placeholder="Your name" oninput="say('typed '+this.value)"> </p>
+<p><select id="fruit" aria-label="Fruit" onchange="say('picked '+this.value)"><option>Apple</option><option>Banana</option><option>Cherry</option></select></p>
+<div role="button" tabindex="0" id="fake" onclick="say('div button')" style="display:inline-block;padding:6px 12px;background:#ddd;cursor:pointer">Div button</div>
+<p><canvas id="c" width="300" height="120" aria-label="Drawing canvas"></canvas></p>
+<div id="log">ready</div><div style="height:2000px;background:linear-gradient(#fff,#cde)">tall</div>
+<script>var n=0;var ev=[];function say(s){ev.push(s);log.textContent=s+' @'+Date.now()%100000;document.title='Apex chrome test - '+ev.join(' | ')}
+c.onclick=function(e){var r=c.getBoundingClientRect();say('canvas '+Math.round(e.clientX-r.left)+','+Math.round(e.clientY-r.top));var g=c.getContext('2d');g.fillRect(e.clientX-r.left-3,e.clientY-r.top-3,6,6)};
+document.addEventListener('keydown',function(e){say('key '+e.key+' on '+e.target.tagName)});var st;window.addEventListener('scroll',function(){clearTimeout(st);st=setTimeout(function(){say('scrolled '+Math.round(scrollY))},150)});c.onmousedown=function(e){this.dx=e.clientX};c.onmouseup=function(e){if(Math.abs(e.clientX-this.dx)>20)say('dragged '+Math.round(e.clientX-this.dx))};</script></body></html>

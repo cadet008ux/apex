@@ -1,0 +1,367 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+
+namespace Apex
+{
+    class StepException : Exception { public StepException(string m) : base(m) { } }
+
+    static class Native
+    {
+        [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+        [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public int data; public uint flags, time; public IntPtr extra; }
+        [StructLayout(LayoutKind.Sequential)] struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public IntPtr extra; }
+        [StructLayout(LayoutKind.Explicit)] struct INPUTUNION { [FieldOffset(0)] public MOUSEINPUT mi; [FieldOffset(0)] public KEYBDINPUT ki; }
+        [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint type; public INPUTUNION u; }
+
+        public delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] p, int size);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern short VkKeyScan(char c);
+        [DllImport("user32.dll")] static extern short GetKeyState(int vk);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+        public static bool IsDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+        [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+        [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, uint f);
+        [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint c);
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+        [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc p, IntPtr l);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+        [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
+        [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
+
+        public static string Title(IntPtr h) { var s = new StringBuilder(400); GetWindowText(h, s, 400); return s.ToString(); }
+        public static string Class(IntPtr h) { var s = new StringBuilder(200); GetClassName(h, s, 200); return s.ToString(); }
+        // This program's own process name, so its windows are recognised whatever the exe is called.
+        public static readonly string Me = Process.GetCurrentProcess().ProcessName.ToLowerInvariant();
+        public static string ProcName(IntPtr h)
+        {
+            uint pid; GetWindowThreadProcessId(h, out pid);
+            try { using (var p = Process.GetProcessById((int)pid)) return p.ProcessName.ToLowerInvariant(); } catch { return ""; }
+        }
+
+        public static List<IntPtr> AppWindows()
+        {
+            var list = new List<IntPtr>();
+            EnumWindows(delegate(IntPtr h, IntPtr l)
+            {
+                int cloaked;
+                if (!IsWindowVisible(h) || Title(h).Length == 0 || GetWindow(h, 4) != IntPtr.Zero) return true;
+                if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) return true;
+                if ((GetWindowLong(h, -20) & 0x80) != 0 || Class(h) == "Progman") return true;
+                list.Add(h); return true;
+            }, IntPtr.Zero);
+            return list;
+        }
+
+        // Menus, dialogs and drop-downs live in their own top-level windows.
+        public static List<IntPtr> Popups(IntPtr main)
+        {
+            uint pid; GetWindowThreadProcessId(main, out pid);
+            var list = new List<IntPtr>();
+            EnumWindows(delegate(IntPtr h, IntPtr l)
+            {
+                uint p; GetWindowThreadProcessId(h, out p);
+                if (p != pid || h == main || !IsWindowVisible(h)) return true;
+                string c = Class(h); RECT r; GetWindowRect(h, out r);
+                if (r.R - r.L < 20 || r.B - r.T < 12) return true;
+                if (c == "#32768" || c.Contains("Popup") || c.Contains("DropDown") || c == "ComboLBox" || GetWindow(h, 4) == main) list.Add(h);
+                return list.Count < 4;
+            }, IntPtr.Zero);
+            return list;
+        }
+
+        public static bool Focus(IntPtr h)
+        {
+            if (IsIconic(h)) ShowWindow(h, 9);
+            for (int i = 0; i < 6; i++)
+            {
+                if (GetForegroundWindow() == h) return true;
+                // A neutral injected key lifts Windows' foreground lock for this process.
+                Key(0xE8, false); Key(0xE8, true);
+                SetForegroundWindow(h);
+                Thread.Sleep(50);
+            }
+            return GetForegroundWindow() == h;
+        }
+
+        public static int Injected;   // real input events sent; the own-cursor test checks this stays 0
+        static void Send(params INPUT[] a)
+        {
+            Injected += a.Length;
+            if (SendInput((uint)a.Length, a, Marshal.SizeOf(typeof(INPUT))) != a.Length)
+                throw new StepException("Windows blocked the input. The window may be running as administrator.");
+        }
+        static INPUT Mouse(uint f, int x, int y, int d)
+        {
+            var i = new INPUT(); i.type = 0; i.u.mi.flags = f; i.u.mi.dx = x; i.u.mi.dy = y; i.u.mi.data = d; return i;
+        }
+        static INPUT KeyIn(ushort vk, ushort scan, uint f)
+        {
+            var i = new INPUT(); i.type = 1; i.u.ki.vk = vk; i.u.ki.scan = scan; i.u.ki.flags = f; return i;
+        }
+        public static void Move(int x, int y)
+        {
+            int l = GetSystemMetrics(76), t = GetSystemMetrics(77), w = GetSystemMetrics(78), h = GetSystemMetrics(79);
+            int ax = (int)Math.Round((x - l + 0.5) * 65536.0 / w), ay = (int)Math.Round((y - t + 0.5) * 65536.0 / h);
+            Send(Mouse(0x0001 | 0x8000 | 0x4000, ax, ay, 0));
+        }
+        public static void Button(bool right, bool up) { Send(Mouse(right ? (up ? 0x10u : 0x08u) : (up ? 0x04u : 0x02u), 0, 0, 0)); }
+        public static void Wheel(int amount, bool horizontal) { Send(Mouse(horizontal ? 0x1000u : 0x0800u, 0, 0, amount)); }
+        public static void Char(char c)
+        {
+            if (c == '\n') { Key(0x0D, false); Key(0x0D, true); return; }
+            if (c == '\t') { Key(0x09, false); Key(0x09, true); return; }
+            // Real keystrokes where the keyboard has the character. Windows 11 Notepad and similar editors
+            // scramble fast Unicode packets (a run of them all come out as the latest character).
+            short sc = VkKeyScan(c); int mods = (sc >> 8) & 0xFF;
+            if (sc != -1 && mods <= 1)
+            {
+                ushort vk = (ushort)(sc & 0xFF); bool shift = mods == 1; if (char.IsLetter(c) && (GetKeyState(0x14) & 1) != 0) shift = !shift;
+                if (shift) Send(KeyIn(0x10, 0x2A, 0), KeyIn(vk, 0, 0), KeyIn(vk, 0, 2), KeyIn(0x10, 0x2A, 2)); else Send(KeyIn(vk, 0, 0), KeyIn(vk, 0, 2));
+                return;
+            }
+            Thread.Sleep(40); Send(KeyIn(0, c, 4), KeyIn(0, c, 6)); Thread.Sleep(40);
+        }
+        // Types characters from s starting at i, up to max of them, and returns how many went.
+        // Characters the keyboard has go together as real keystrokes in one packet; any other character goes alone,
+        // since editors like Windows 11 Notepad scramble runs of Unicode packets.
+        public static int Chars(string s, int i, int max)
+        {
+            var l = new List<INPUT>(); int n = 0;
+            for (; n < max && i + n < s.Length; n++)
+            {
+                char c = s[i + n]; ushort vk; bool shift;
+                if (c == '\n') { vk = 0x0D; shift = false; }
+                else if (c == '\t') { vk = 0x09; shift = false; }
+                else
+                {
+                    short sc = VkKeyScan(c); int mods = (sc >> 8) & 0xFF;
+                    if (sc == -1 || mods > 1) break;
+                    vk = (ushort)(sc & 0xFF); shift = mods == 1; if (char.IsLetter(c) && (GetKeyState(0x14) & 1) != 0) shift = !shift;
+                }
+                if (shift) l.Add(KeyIn(0x10, 0x2A, 0));
+                l.Add(KeyIn(vk, 0, 0)); l.Add(KeyIn(vk, 0, 2));
+                if (shift) l.Add(KeyIn(0x10, 0x2A, 2));
+            }
+            if (n > 0) { Send(l.ToArray()); return n; }
+            char u = s[i]; Thread.Sleep(15); Send(KeyIn(0, u, 4), KeyIn(0, u, 6)); Thread.Sleep(15); return 1;
+        }
+        static bool Extended(ushort vk) { return (vk >= 0x21 && vk <= 0x28) || vk == 0x2D || vk == 0x2E || vk == 0x5B || vk == 0x5D; }
+        public static void Key(ushort vk, bool up) { Send(KeyIn(vk, 0, (up ? 2u : 0u) | (Extended(vk) ? 1u : 0u))); }
+
+        static readonly Dictionary<string, ushort> Names = new Dictionary<string, ushort> {
+            {"ctrl",0x11},{"control",0x11},{"shift",0x10},{"alt",0x12},{"win",0x5B},{"windows",0x5B},{"enter",0x0D},{"return",0x0D},
+            {"tab",0x09},{"esc",0x1B},{"escape",0x1B},{"space",0x20},{"backspace",0x08},{"delete",0x2E},{"del",0x2E},{"insert",0x2D},
+            {"home",0x24},{"end",0x23},{"pageup",0x21},{"pagedown",0x22},{"left",0x25},{"up",0x26},{"right",0x27},{"down",0x28},{"menu",0x5D}};
+        public static List<ushort> ParseChord(string s)
+        {
+            var r = new List<ushort>(); s = s.Trim().ToLowerInvariant();
+            if (s.Length == 0) throw new StepException("keys is empty.");
+            foreach (string part in (s == "+" ? new[] { "+" } : s.Split('+')))
+            {
+                string k = part.Trim(); ushort v; int f;
+                if (Names.TryGetValue(k, out v)) r.Add(v);
+                else if (k.Length > 1 && k[0] == 'f' && int.TryParse(k.Substring(1), out f) && f >= 1 && f <= 24) r.Add((ushort)(0x6F + f));
+                else if (k.Length == 1)
+                {
+                    short sc = VkKeyScan(k[0]); if (sc == -1) throw new StepException("Unknown key: " + k);
+                    if ((sc & 0x100) != 0 && !r.Contains(0x10)) r.Add(0x10);
+                    r.Add((ushort)(sc & 0xFF));
+                }
+                else throw new StepException("Unknown key: " + k);
+            }
+            return r;
+        }
+        public static void Chord(List<ushort> keys)
+        {
+            int down = 0;
+            try { foreach (ushort k in keys) { Key(k, false); down++; } }
+            finally { for (int i = down - 1; i >= 0; i--) Key(keys[i], true); }
+        }
+
+        // ---- background input: messages straight to a window, without the real cursor or keyboard ----
+        [StructLayout(LayoutKind.Sequential)] public struct GUITHREADINFO { public int cbSize, flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public RECT rcCaret; }
+        [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", EntryPoint = "SendMessageW")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")] public static extern IntPtr SendMessageText(IntPtr h, int m, IntPtr w, string l, int flags, int timeout, out IntPtr result);
+        [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+        [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint tid, ref GUITHREADINFO i);
+        [DllImport("user32.dll")] public static extern bool ScreenToClient(IntPtr h, ref POINT p);
+        [DllImport("user32.dll")] public static extern IntPtr ChildWindowFromPointEx(IntPtr h, POINT p, uint f);
+        [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+        [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint c, uint t);
+        [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendMessageTimeout(IntPtr h, int m, IntPtr w, IntPtr l, int flags, int timeout, out IntPtr result);
+        // False while the window's app is too busy to answer (still working on the last step).
+        public static bool Responds(IntPtr h, int ms) { IntPtr r; return SendMessageTimeout(h, 0, IntPtr.Zero, IntPtr.Zero, 2, ms, out r) != IntPtr.Zero; }
+        public static bool Minimized(IntPtr h) { return IsIconic(h); }
+        public static void Restore(IntPtr h) { if (IsIconic(h)) ShowWindow(h, 4); } // shown again without taking focus
+        public static bool Contains(IntPtr h, int x, int y) { RECT r; return GetWindowRect(h, out r) && x >= r.L && x < r.R && y >= r.T && y < r.B; }
+
+        // The window that keeps keyboard focus inside h's thread, even while h is in the background.
+        public static IntPtr FocusIn(IntPtr h)
+        {
+            uint pid; var i = new GUITHREADINFO(); i.cbSize = Marshal.SizeOf(typeof(GUITHREADINFO));
+            return GetGUIThreadInfo(GetWindowThreadProcessId(h, out pid), ref i) ? i.hwndFocus : IntPtr.Zero;
+        }
+        // The deepest visible child of top under a screen point.
+        public static IntPtr ChildAt(IntPtr top, int x, int y)
+        {
+            IntPtr h = top;
+            for (int i = 0; i < 12; i++)
+            {
+                var p = new POINT(); p.X = x; p.Y = y; ScreenToClient(h, ref p);
+                IntPtr c = ChildWindowFromPointEx(h, p, 0x1 | 0x4); // skip invisible and transparent
+                if (c == IntPtr.Zero || c == h) break;
+                h = c;
+            }
+            return h;
+        }
+        static IntPtr Pos(IntPtr h, int x, int y) { var p = new POINT(); p.X = x; p.Y = y; ScreenToClient(h, ref p); return new IntPtr((p.Y << 16) | (p.X & 0xFFFF)); }
+        public static void PostClick(IntPtr h, int x, int y, bool right, int times)
+        {
+            IntPtr at = Pos(h, x, y); int down = right ? 0x204 : 0x201, up = down + 1, dbl = down + 2; IntPtr held = new IntPtr(right ? 2 : 1);
+            PostMessage(h, 0x200, IntPtr.Zero, at);
+            for (int i = 0; i < times; i++) { PostMessage(h, i == 1 ? dbl : down, held, at); PostMessage(h, up, IntPtr.Zero, at); }
+        }
+        public static void PostMove(IntPtr h, int x, int y) { PostMessage(h, 0x200, IntPtr.Zero, Pos(h, x, y)); }
+        public static void PostWheel(IntPtr h, int x, int y, int amount, bool horizontal)
+        {
+            PostMessage(h, horizontal ? 0x20E : 0x20A, new IntPtr(amount << 16), new IntPtr((y << 16) | (x & 0xFFFF)));
+        }
+        // Text as posted characters, for web pages: they see typing (input events), so autocomplete lists and input masks
+        // react. Only WM_CHAR: a posted key down is turned into a character of its own by the window's message loop.
+        public static void PostChars(IntPtr h, string text, Action<int> pause)
+        {
+            int n = 0;
+            foreach (char c in text)
+            {
+                if (c == '\r') continue;
+                if (c == '\n') { PostKey(h, 0x0D); pause(30); continue; }
+                short k = VkKeyScan(c); uint sc = k == -1 ? 0 : MapVirtualKey((uint)(k & 0xFF), 0);
+                PostMessage(h, 0x102, new IntPtr(c), new IntPtr(1 | (int)(sc << 16)));
+                // Paced a little, like quick typing: pages that redraw on every key (suggestion lists) can drop keys sent in a burst.
+                ++n; if (text.Length <= 60 || n % 4 == 0) pause(8);
+            }
+        }
+        public static void PostKey(IntPtr h, ushort vk)
+        {
+            uint sc = MapVirtualKey(vk, 0); int ext = Extended(vk) ? 1 << 24 : 0;
+            PostMessage(h, 0x100, new IntPtr(vk), new IntPtr(1 | (int)(sc << 16) | ext));
+            PostMessage(h, 0x101, new IntPtr(vk), new IntPtr(unchecked((int)(1 | (sc << 16) | (uint)ext | 0xC0000000))));
+        }
+        // Classic edit boxes take text straight in, at their own caret.
+        public static bool IsEditClass(IntPtr h) { string c = Class(h); return c == "Edit" || c.StartsWith("RichEdit", StringComparison.OrdinalIgnoreCase) || c.StartsWith("WindowsForms10.EDIT", StringComparison.OrdinalIgnoreCase) || c.StartsWith("WindowsForms10.RichEdit", StringComparison.OrdinalIgnoreCase); }
+        public static bool Multiline(IntPtr h) { return (GetWindowLong(h, -16) & 0x4) != 0; }
+        public static bool SendText(IntPtr h, int msg, int w, string text) { IntPtr r; return SendMessageText(h, msg, new IntPtr(w), text, 0x2, 3000, out r) != IntPtr.Zero; }
+        public static string Text(IntPtr h)
+        {
+            int n = (int)SendMessage(h, 0x0E, IntPtr.Zero, IntPtr.Zero); if (n <= 0) return "";
+            IntPtr buf = Marshal.AllocHGlobal((n + 1) * 2);
+            try { SendMessage(h, 0x0D, new IntPtr(n + 1), buf); return Marshal.PtrToStringUni(buf) ?? ""; } finally { Marshal.FreeHGlobal(buf); }
+        }
+        // Apps that draw everything themselves ignore posted mouse and key messages.
+        // Chromium's page window (Chrome, Edge, Brave and Electron apps such as VS Code, Slack and Discord) draws its own controls,
+        // but takes posted mouse, wheel and non-character key messages without the real cursor or focus.
+        public static bool PostOff; // tests: web pages get the real mouse, as before
+        public static bool Postable(IntPtr h) { return !PostOff && h != IntPtr.Zero && Class(h) == "Chrome_RenderWidgetHostHWND"; }
+        [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+        // The page window inside a Chromium window: the visible one under the point, or with no point the biggest.
+        public static IntPtr PageAt(IntPtr top, int x = int.MinValue, int y = 0)
+        {
+            if (top == IntPtr.Zero || !Class(top).StartsWith("Chrome_WidgetWin")) return IntPtr.Zero;
+            IntPtr best = IntPtr.Zero; long area = 0;
+            EnumChildWindows(top, delegate(IntPtr h, IntPtr l)
+            {
+                if (!IsWindowVisible(h) || Class(h) != "Chrome_RenderWidgetHostHWND") return true;
+                RECT r; if (!GetWindowRect(h, out r)) return true; long a = (long)(r.R - r.L) * (r.B - r.T);
+                if (x != int.MinValue && !(x >= r.L && x < r.R && y >= r.T && y < r.B)) return true;
+                if (a > area) { area = a; best = h; } return true;
+            }, IntPtr.Zero);
+            return best;
+        }
+        // Keys a page window acts on from a posted key-down alone. Letters, digits and space need real typing (or a field's text pattern).
+        public static bool PostableKey(ushort vk) { return vk == 0x08 || vk == 0x09 || vk == 0x0D || vk == 0x1B || (vk >= 0x21 && vk <= 0x28) || vk == 0x2E || (vk >= 0x70 && vk <= 0x87); }
+        public static void PostDrag(IntPtr h, int x1, int y1, int x2, int y2, Action<int> pause)
+        {
+            PostMessage(h, 0x200, IntPtr.Zero, Pos(h, x1, y1)); PostMessage(h, 0x201, new IntPtr(1), Pos(h, x1, y1)); pause(30);
+            for (int i = 1; i <= 14; i++) { PostMessage(h, 0x200, new IntPtr(1), Pos(h, x1 + (x2 - x1) * i / 14, y1 + (y2 - y1) * i / 14)); pause(12); }
+            PostMessage(h, 0x202, IntPtr.Zero, Pos(h, x2, y2));
+        }
+        public static bool Drawn(IntPtr h)
+        {
+            string c = Class(h);
+            return c.StartsWith("Chrome_") || c == "Windows.UI.Core.CoreWindow" || c == "ApplicationFrameWindow" || c.StartsWith("Microsoft.UI.") || c == "InputSite" ||
+                   c.Contains("HwndWrapper") || c == "MozillaWindowClass" || c.StartsWith("Qt") || c == "UnityWndClass" || c.StartsWith("SDL_");
+        }
+        // ---- hooks: physical input only (injected events are ignored) ----
+        delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, HookProc p, IntPtr mod, uint tid);
+        [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int c, IntPtr w, IntPtr l);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
+        static HookProc kp, mp;
+        public static DateTime LastPhysical;          // the user's own last key or mouse event
+        public static Action<int, bool> OnKey;
+        public static Action<int, int> OnMouse;
+        public static Action<int, bool> OnMouseButton; // side buttons: 1 = back, 2 = forward; true = pressed
+        public static void StartHooks()
+        {
+            var t = new Thread(delegate()
+            {
+                kp = delegate(int c, IntPtr w, IntPtr l)
+                {
+                    if (c >= 0 && (Marshal.ReadInt32(l, 8) & 0x10) == 0) LastPhysical = DateTime.UtcNow;
+                    if (c >= 0 && (Marshal.ReadInt32(l, 8) & 0x10) == 0 && OnKey != null)
+                    { int m = w.ToInt32(); OnKey(Marshal.ReadInt32(l), m == 0x100 || m == 0x104); }
+                    return CallNextHookEx(IntPtr.Zero, c, w, l);
+                };
+                mp = delegate(int c, IntPtr w, IntPtr l)
+                {
+                    int msg = w.ToInt32(); bool real = c >= 0 && (Marshal.ReadInt32(l, 12) & 1) == 0; if (real) LastPhysical = DateTime.UtcNow;
+                    if (real && msg == 0x200 && OnMouse != null) OnMouse(Marshal.ReadInt32(l), Marshal.ReadInt32(l, 4));
+                    else if (real && (msg == 0x20B || msg == 0x20C) && OnMouseButton != null) OnMouseButton((Marshal.ReadInt32(l, 8) >> 16) & 0xFFFF, msg == 0x20B);
+                    return CallNextHookEx(IntPtr.Zero, c, w, l);
+                };
+                IntPtr mod = GetModuleHandle(null);
+                if (SetWindowsHookEx(13, kp, mod, 0) == IntPtr.Zero || SetWindowsHookEx(14, mp, mod, 0) == IntPtr.Zero)
+                    Log.Write("HOOK FAILED " + Marshal.GetLastWin32Error());
+                System.Windows.Forms.Application.Run();
+            });
+            t.IsBackground = true; t.SetApartmentState(ApartmentState.STA); t.Priority = ThreadPriority.Highest; t.Start();
+        }
+
+        // ---- job object: helper processes end when Apex ends, even after a crash ----
+        [DllImport("kernel32.dll")] static extern IntPtr CreateJobObject(IntPtr a, string n);
+        [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr j, int c, IntPtr i, uint l);
+        [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr j, IntPtr p);
+        static IntPtr job = IntPtr.Zero;
+        public static void Tie(Process p)
+        {
+            if (job == IntPtr.Zero)
+            {
+                job = CreateJobObject(IntPtr.Zero, null);
+                int size = 144; IntPtr m = Marshal.AllocHGlobal(size);
+                for (int i = 0; i < size; i++) Marshal.WriteByte(m, i, 0);
+                Marshal.WriteInt32(m, 16, 0x2000);
+                if (!SetInformationJobObject(job, 9, m, (uint)size)) Log.Write("job limit not set");
+                Marshal.FreeHGlobal(m);
+            }
+            if (!AssignProcessToJobObject(job, p.Handle)) Log.Write("job assign failed");
+        }
+    }
+}

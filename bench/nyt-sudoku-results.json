@@ -1,0 +1,22 @@
+[
+ {
+  "level": "medium",
+  "solved": true,
+  "ms": 129163,
+  "turns": "6",
+  "cost": 0.36089140000000003,
+  "timedOut": false,
+  "reply": "Every cell on the Sudoku grid is filled in. The number buttons have greyed out, which usually means the puzzle is complete. I didn't see a \"solved\" message on screen, though.",
+  "video": "showcase\\video\\nyt-sudoku-medium.mp4"
+ },
+ {
+  "level": "hard",
+  "solved": true,
+  "ms": 115152,
+  "turns": "9",
+  "cost": 0.35470260000000003,
+  "timedOut": false,
+  "reply": "I solved the puzzle by hand and filled in every cell. The board is full, the number buttons are greyed out, and I didn't see any conflicts. I didn't scroll up to look for a completion message or the final timer.",
+  "video": "showcase\\video\\nyt-sudoku-hard.mp4"
+ }
+]

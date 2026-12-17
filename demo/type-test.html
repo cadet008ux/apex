@@ -1,0 +1,12 @@
+﻿<!DOCTYPE html>
+<html><head><title>Apex type test</title></head>
+<body style="font:16px Segoe UI;padding:30px">
+<label>First field <input id="a" aria-label="Name box"></label><br><br>
+<label>Second field <input id="b" aria-label="City box"></label><br><br>
+<div id="log" aria-label="Events"></div>
+<script>
+// Counts the events the page sees, so a test can tell typed keys from a value set directly.
+var n = { input: 0, keydown: 0, keypress: 0 };
+['input', 'keydown', 'keypress'].forEach(function (k) { document.addEventListener(k, function () { n[k]++; document.getElementById('log').textContent = 'input ' + n.input + ' keydown ' + n.keydown + ' keypress ' + n.keypress; }, true); });
+</script>
+</body></html>

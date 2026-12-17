@@ -1,0 +1,11 @@
+{
+ "won": true,
+ "score": null,
+ "ms": 148734,
+ "turns": "4",
+ "cost": 0.031638,
+ "timedOut": false,
+ "say": "Start a new game of 2048 and play it until you win.",
+ "reply": "I won the new game of 2048. A 2048 tile is on the board, and the score is 20,468.",
+ "video": "showcase\\video\\2048.mp4"
+}
