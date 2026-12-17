@@ -55,7 +55,7 @@ namespace Apex
     static class Program
     {
         public static bool JustUpdated; // started by an update, in place of the old version
-        public const string Version = "0.2.0"; // bump for each release; the release workflow checks the git tag matches
+        public const string Version = "0.2.1"; // bump for each release; the release workflow checks the git tag matches
         public static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
         [STAThread]
         static void Main(string[] args)
@@ -541,6 +541,7 @@ namespace Apex
                     else if (!signingIn) { Ready(); if (Program.JustUpdated) detail.Text = "Updated to Apex " + Program.Version + ". " + detail.Text; }
                 });
                 if (Program.JustUpdated) Updater.CleanUp();
+                Ui(delegate { var quietTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) }; quietTimer.Tick += delegate { FreshAfterQuiet(); }; quietTimer.Start(); });
                 if (!testing)
                 {
                     if (speechAt == null && !speechDeclined && err == null && !signingIn) OfferSpeech();
@@ -1118,6 +1119,14 @@ namespace Apex
         {
             var l = hist.Recent(8).Where(e => e.Finished && e.Model != "instant" && e.Model != "routine" && e.Said.Trim() != now.Trim()).Take(5).ToList(); if (l.Count == 0) return "";
             return "EARLIER COMMANDS (before this conversation, newest first; for reference only):\n" + string.Join("\n", l.Select(e => "- " + History.Ago(e.When) + ": \"" + Desktop.Clip(e.Said, 100) + "\" -> " + (e.Ok ? "" : "(didn't work) ") + Desktop.Clip(e.Reply.Replace("\n", " "), 120)).ToArray()) + "\n";
+        }
+        // After ten quiet minutes the next command starts a fresh conversation (EARLIER COMMANDS keeps the gist):
+        // a conversation that keeps growing makes every reply slower and dearer. Done in the background, so it is warm when needed.
+        void FreshAfterQuiet()
+        {
+            if (working || asking || talking || freshTalk || brain.Busy || (DateTime.UtcNow - lastActivity).TotalMinutes < 10) return;
+            freshTalk = true; Log.Write("new conversation after ten quiet minutes");
+            ThreadPool.QueueUserWorkItem(delegate { try { brain.NewConversation(); } catch (Exception e) { Log.Write("new conversation: " + e.Message); } });
         }
         void NewConversation()
         {

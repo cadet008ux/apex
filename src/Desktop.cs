@@ -98,8 +98,10 @@ namespace Apex
                 sb.AppendLine("ACTIVE WINDOW: \"" + Clip(Native.Title(w), 120) + "\" (" + proc + ")");
                 sb.AppendLine("OPEN WINDOWS: " + string.Join(" | ", Native.AppWindows().Where(h => Native.ProcName(h) != Native.Me).Take(20).Select(h => Clip(Native.Title(h), 60)).ToArray()));
                 if (Off(proc)) { items = new Dictionary<int, Item>(); sb.AppendLine("This window is off limits to you. Open or focus another one."); return sb.ToString(); }
-                var fresh = new Dictionary<int, Item>(); int id = nextId; string body = "", focus = "";
-                var t = Task.Run(delegate()
+                var fresh = new Dictionary<int, Item>(); int id = nextId; string body = "", focus = ""; bool bg = Background;
+                // A slow app is read from a picture of its window instead (OCR, a fraction of a second): asking it for every
+                // control could take minutes, and would hold up every step after this one.
+                bool ok = (!Slow.Is(w) && Slow.Quick(w)) && Slow.Ask(w, delegate
                 {
                     var o = new StringBuilder(); var roots = Native.Popups(w); roots.Add(w); int count = 0;
                     foreach (IntPtr r in roots)
@@ -108,17 +110,20 @@ namespace Apex
                         else if (roots.Count > 1) o.AppendLine("-- main window");
                         try { Walk(AutomationElement.FromHandle(r), o, fresh, ref id, ref count); } catch (ElementNotAvailableException) { }
                     }
-                    body = o.ToString(); focus = FocusText(Background ? AgentFocus() : Focused());
-                });
-                bool ok = false;
-                try { ok = t.Wait(5000); } catch (AggregateException e) { Log.Write("snapshot: " + e.InnerException.Message); }
+                    body = o.ToString(); focus = FocusText(bg ? AgentFocus() : Focused());
+                }, 3000, "reading its controls");
                 if (ok)
                 {
                     items = fresh; nextId = id; sb.Append(body);
                     if (focus.Length > 0) sb.AppendLine(focus);
                     if (fresh.Count < 4) { string seen = ReadText(); sb.AppendLine(seen.Length > 0 ? seen : "(Few readable controls here. Call screenshot to see it.)"); }
                 }
-                else { items = new Dictionary<int, Item>(); nextId += 2000; sb.AppendLine("(Controls could not be read in time. Call screenshot.)"); }
+                else
+                {
+                    items = new Dictionary<int, Item>(); nextId += 2000;
+                    sb.AppendLine("(This app is answering slowly, so its controls aren't listed for now. Work from the text below and keyboard shortcuts: in spreadsheets, the Name Box (ctrl+g or F5) to go to a cell, then type.)");
+                    string seen = ReadText(); sb.AppendLine(seen.Length > 0 ? seen : "(No text could be read either. Call screenshot to see it.)");
+                }
                 return lastScreen = sb.ToString();
             }
         }
@@ -264,12 +269,7 @@ namespace Apex
         }
         // Text of the focused field, or null when focus isn't in a readable, editable text field, or the app takes too long to say.
         // A whole web page or a big document can take seconds to read across processes, so this gives up after 400 ms.
-        static string Field()
-        {
-            var t = Task.Run((Func<string>)FieldNow);
-            try { if (t.Wait(400)) return t.Result; } catch (AggregateException) { }
-            Log.Write("field read timed out"); return null;
-        }
+        static string Field() { return Slow.Get(Native.GetForegroundWindow(), FieldNow, 400, "reading the focused field"); }
         static string FieldNow()
         {
             try
@@ -652,7 +652,20 @@ namespace Apex
                     // Two small moves, so the page sees the pointer arrive and stay.
                     Native.Move(p.X - 3, p.Y); Pause(30, epoch); Native.Move(p.X, p.Y); Pause(350, epoch); Settle(epoch, 120); return "\"" + Clip(label, 50) + "\"";
                 }
-                case "wait": { int ms = Math.Max(50, Math.Min(10000, Json.Int(s, "ms", 500))); Pause(ms, epoch); return ms + " ms"; }
+                case "wait":
+                {
+                    // The AI asks for a fixed time, but what it wants is for the window to finish changing (a page loading, an app
+                    // opening). After a short minimum the wait ends once the window has held still for half a second.
+                    int ms = Math.Max(50, Math.Min(10000, Json.Int(s, "ms", 500))), min = Math.Min(ms, Math.Max(300, ms / 4));
+                    var sw = Stopwatch.StartNew(); IntPtr w = Target(); ulong last = Print(w); long stillSince = 0;
+                    while (sw.ElapsedMilliseconds < ms)
+                    {
+                        Pause(50, epoch); ulong f = Print(w);
+                        if (f != last || (w != IntPtr.Zero && !Native.Responds(w, 50))) { last = f; stillSince = sw.ElapsedMilliseconds; }
+                        else if (sw.ElapsedMilliseconds >= min && sw.ElapsedMilliseconds - stillSince >= 500) break;
+                    }
+                    return sw.ElapsedMilliseconds + " ms" + (sw.ElapsedMilliseconds < ms - 100 ? " (the window was ready sooner than " + ms + " ms)" : "");
+                }
                 default: throw new StepException("Unknown step \"" + a + "\".");
             }
         }
@@ -780,27 +793,34 @@ namespace Apex
         {
             snapped = null; string want = Norm(label); if (want.Length == 0) return p;
             // What is under the point, unless the user's own window covers it (then there is nothing of ours to read).
-            AutomationElement e = null; string name = "", role = ""; bool named = false;
+            string name = "", role = ""; bool named = false;
             bool covered = Background && !Borrowing && TopAt(p.X, p.Y) == IntPtr.Zero;
             if (!covered)
             {
-                var at = new System.Windows.Point(p.X, p.Y); var t = Task.Run(() => AutomationElement.FromPoint(at));
-                try { if (t.Wait(400)) e = t.Result; } catch (AggregateException) { }
-            }
-            if (e != null)
-            {
-                try
+                // Asked together, within one time limit: a slow app (Excel) can take seconds over each of these.
+                var at = new System.Windows.Point(p.X, p.Y); object[] got = null;
+                bool inTime = Slow.Ask(WinAt(p), delegate
                 {
-                    var c = e.Current; name = Clean(c.Name); role = Role(c.ControlType); named = Named.Contains(c.ControlType) && name.Length > 0;
-                    if (c.ControlType == ControlType.Text || c.ControlType == ControlType.Image || c.ControlType == ControlType.Custom || name.Length == 0)
+                    var e = AutomationElement.FromPoint(at); if (e == null) return;
+                    string n = "", ro = ""; bool nd = false;
+                    try
                     {
-                        var up = TreeWalker.ControlViewWalker.GetParent(e);
-                        if (up != null && up.Current.ControlType != ControlType.Window && up.Current.ControlType != ControlType.Pane && up.Current.ControlType != ControlType.Document)
-                        { string un = Clean(up.Current.Name); if (Named.Contains(up.Current.ControlType) && un.Length > 0) { named = true; role = Role(up.Current.ControlType); } name = (name + " " + un).Trim(); }
+                        var c = e.Current; n = Clean(c.Name); ro = Role(c.ControlType); nd = Named.Contains(c.ControlType) && n.Length > 0;
+                        if (c.ControlType == ControlType.Text || c.ControlType == ControlType.Image || c.ControlType == ControlType.Custom || n.Length == 0)
+                        {
+                            var up = TreeWalker.ControlViewWalker.GetParent(e);
+                            if (up != null && up.Current.ControlType != ControlType.Window && up.Current.ControlType != ControlType.Pane && up.Current.ControlType != ControlType.Document)
+                            { string un = Clean(up.Current.Name); if (Named.Contains(up.Current.ControlType) && un.Length > 0) { nd = true; ro = Role(up.Current.ControlType); } n = (n + " " + un).Trim(); }
+                        }
                     }
+                    catch (ElementNotAvailableException) { } catch (System.Runtime.InteropServices.COMException) { }
+                    got = new object[] { n, ro, nd };
+                }, 500, "what is under a click");
+                if (inTime && got != null)
+                {
+                    name = (string)got[0]; role = (string)got[1]; named = (bool)got[2];
+                    if (Fits(want, Norm(name))) return p;
                 }
-                catch (ElementNotAvailableException) { } catch (System.Runtime.InteropServices.COMException) { }
-                if (Fits(want, Norm(name))) return p;
             }
             // A listed control with that name near the point.
             int bestId = -1; double bestD = double.MaxValue;
@@ -870,7 +890,12 @@ namespace Apex
             string p = Native.ProcName(w);
             if (Off(p)) throw new StepException("\"" + p + "\" is off limits. The user has to do that part.");
         }
-        static bool InText() { try { var f = Focused(); if (f == null) return false; var t = f.Current.ControlType; return t == ControlType.Edit || t == ControlType.Document; } catch { return false; } }
+        static bool InText()
+        {
+            bool r = false;
+            Slow.Ask(Native.GetForegroundWindow(), delegate { try { var f = Focused(); if (f == null) return; var t = f.Current.ControlType; r = t == ControlType.Edit || t == ControlType.Document; } catch { } }, 400, "whether focus is in a text field");
+            return r;
+        }
         bool IsRisky(string name, IntPtr w)
         {
             string n = name.Trim().Replace("&", "");
@@ -878,32 +903,45 @@ namespace Apex
         }
         void NoPassword(AutomationElement e) { if (Mode != Permit.Free && e.Current.IsPassword) throw new StepException("Password fields are off limits. Ask the user to fill it in."); }
 
+        static IntPtr WinAt(System.Drawing.Point p) { var np = new Native.POINT(); np.X = p.X; np.Y = p.Y; return Native.GetAncestor(Native.WindowFromPoint(np), 2); }
         void GuardClick(System.Drawing.Point p, string label, Item it, bool flagged, string why)
         {
             var np = new Native.POINT(); np.X = p.X; np.Y = p.Y; IntPtr w = Native.GetAncestor(Native.WindowFromPoint(np), 2);
             bool behind = false; if (Background && !Borrowing) { IntPtr t = TopAt(p.X, p.Y); behind = t != IntPtr.Zero && t != w; if (t != IntPtr.Zero) w = t; }
             NotBlocked(w);
             string proc = Native.ProcName(w), names = label; bool press = false;
-            try
+            if (!(it == null && behind)) // covered by the user's window: nothing to read there
             {
-                if (it == null && behind) throw new ElementNotAvailableException(); // covered by the user's window: nothing to read there
-                var e = it != null ? it.El : AutomationElement.FromPoint(new System.Windows.Point(p.X, p.Y)); object pat; NoPassword(e);
-                var ct = e.Current.ControlType; press = ct == ControlType.Button || e.TryGetCurrentPattern(TogglePattern.Pattern, out pat);
-                // Long content (a document body, an email in a list) isn't a button label.
-                bool content = ct == ControlType.Document || ct == ControlType.Edit || ct == ControlType.ListItem || ct == ControlType.DataItem || ct == ControlType.TreeItem || ct == ControlType.TabItem;
-                if (content) names = it != null ? "" : label;
-                else
+                // One time limit for all of it: a slow app (Excel) can take seconds over each question, and it would stall the click.
+                // Past the limit the click is judged by its label alone, which is still checked below.
+                Exception stop = null; object[] got = null; var at = new System.Windows.Point(p.X, p.Y);
+                bool inTime = Slow.Ask(w, delegate
                 {
-                    names += " " + e.Current.Name;
-                    if (ct == ControlType.Text || ct == ControlType.Image)
+                    try
                     {
-                        var up = TreeWalker.ControlViewWalker.GetParent(e);
-                        if (up != null && up.Current.ControlType != ControlType.Window && up.Current.ControlType != ControlType.Pane) names += " " + Clip(up.Current.Name, 80);
+                        var e = it != null ? it.El : AutomationElement.FromPoint(at); object pat;
+                        if (Mode != Permit.Free && e.Current.IsPassword) { stop = new StepException("Password fields are off limits. Ask the user to fill it in."); return; }
+                        var ct = e.Current.ControlType; bool pr = ct == ControlType.Button || e.TryGetCurrentPattern(TogglePattern.Pattern, out pat); string nm = label;
+                        // Long content (a document body, an email in a list) isn't a button label.
+                        bool content = ct == ControlType.Document || ct == ControlType.Edit || ct == ControlType.ListItem || ct == ControlType.DataItem || ct == ControlType.TreeItem || ct == ControlType.TabItem;
+                        if (content) nm = it != null ? "" : label;
+                        else
+                        {
+                            nm += " " + e.Current.Name;
+                            if (ct == ControlType.Text || ct == ControlType.Image)
+                            {
+                                var up = TreeWalker.ControlViewWalker.GetParent(e);
+                                if (up != null && up.Current.ControlType != ControlType.Window && up.Current.ControlType != ControlType.Pane) nm += " " + Clip(up.Current.Name, 80);
+                            }
+                        }
+                        got = new object[] { pr, nm };
                     }
-                }
+                    catch (ElementNotAvailableException x) { if (it != null) stop = x; }
+                    catch (System.Runtime.InteropServices.COMException) { }
+                }, 600, "the control being clicked");
+                if (inTime) { if (stop != null) throw stop; if (got != null) { press = (bool)got[0]; names = (string)got[1]; } }
+                else if (it != null && it.Password && Mode != Permit.Free) throw new StepException("Password fields are off limits. Ask the user to fill it in.");
             }
-            catch (ElementNotAvailableException) { if (it != null) throw; }
-            catch (System.Runtime.InteropServices.COMException) { }
             if (flagged || IsRisky(Clip(names, 160), w) || (press && (proc == "systemsettings" || Terminals.Contains(proc))))
             {
                 // Outline what the question is about, so the user can see it while they decide.
@@ -916,18 +954,22 @@ namespace Apex
         {
             if (!chord) NeverAllowed(text);
             IntPtr w = Background && !Borrowing ? AgentWin : Native.GetForegroundWindow(); NotBlocked(w); string proc = Native.ProcName(w), fname = ""; bool button = false, body = false;
-            try
+            if (Mode == Permit.Free) return; // nothing below applies, and the focused control can take seconds to read in a slow app
+            // Within a time limit: a slow app (Excel) can take seconds over each question. Past it, a password field is still
+            // caught by its window style, which Windows answers at once.
+            Exception stop = null; object[] got = null; bool bg = Background && !Borrowing;
+            bool inTime = Slow.Ask(w, delegate
             {
-                var f = Background && !Borrowing ? AgentFocus() : Focused();
-                if (f != null)
+                try
                 {
-                    NoPassword(f); var c = f.Current; fname = c.Name ?? "";
-                    button = c.ControlType == ControlType.Button || c.ControlType == ControlType.Hyperlink || c.ControlType == ControlType.MenuItem || c.ControlType == ControlType.SplitButton;
-                    body = c.ControlType == ControlType.Document;
+                    var f = bg ? AgentFocus() : Focused(); if (f == null) return; var c = f.Current;
+                    if (c.IsPassword) { stop = new StepException("Password fields are off limits. Ask the user to fill it in."); return; }
+                    got = new object[] { c.Name ?? "", c.ControlType == ControlType.Button || c.ControlType == ControlType.Hyperlink || c.ControlType == ControlType.MenuItem || c.ControlType == ControlType.SplitButton, c.ControlType == ControlType.Document };
                 }
-            }
-            catch (ElementNotAvailableException) { }
-            if (Mode == Permit.Free) return;
+                catch (ElementNotAvailableException) { }
+            }, 500, "the focused control");
+            if (inTime) { if (stop != null) throw stop; if (got != null) { fname = (string)got[0]; button = (bool)got[1]; body = (bool)got[2]; } }
+            else { IntPtr fh = Native.FocusIn(w); if (fh != IntPtr.Zero && (Native.GetWindowLong(fh, -16) & 0x20) != 0) throw new StepException("Password fields are off limits. Ask the user to fill it in."); }
             if (!chord && Regex.IsMatch(text, @"^\s*(javascript|data|file|vbscript):", IC)) throw new StepException("That kind of address is off limits.");
             bool term = Terminals.Contains(proc) || Regex.IsMatch(fname, @"\bterminal\b", IC);
             // Outlook's message body takes Enter as a new line; in chat boxes Enter sends.
@@ -991,8 +1033,10 @@ namespace Apex
                 if (flagged) Ask("Open " + m[0].Key);
                 Check(epoch); Process.Start("explorer.exe", "\"shell:AppsFolder\\" + m[0].Value + "\""); done = m[0].Key;
             }
-            var sw = Stopwatch.StartNew();
-            while (sw.ElapsedMilliseconds < 6000 && (Native.GetForegroundWindow() == before || Native.GetForegroundWindow() == IntPtr.Zero)) Pause(60, epoch);
+            // Done waiting once another window comes forward, or the one in front changes its title: an address opened in a
+            // browser that is already in front only adds a tab, so no new window ever comes (that used to cost 6 seconds).
+            var sw = Stopwatch.StartNew(); string beforeTitle = Native.Title(before);
+            while (sw.ElapsedMilliseconds < 6000) { IntPtr fg = Native.GetForegroundWindow(); if (fg != IntPtr.Zero && (fg != before || Native.Title(fg) != beforeTitle)) break; Pause(60, epoch); }
             IntPtr now = Native.GetForegroundWindow(); if (OwnHands && now != before && now != IntPtr.Zero && Native.ProcName(now) != Native.Me) AgentWin = now;
             Settle(epoch, 300, 4000); return done + (Native.GetForegroundWindow() == before ? " (no new window came forward yet)" : "");
         }
