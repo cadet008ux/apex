@@ -55,7 +55,7 @@ namespace Apex
     static class Program
     {
         public static bool JustUpdated; // started by an update, in place of the old version
-        public const string Version = "0.2.1"; // bump for each release; the release workflow checks the git tag matches
+        public const string Version = "0.2.2"; // bump for each release; the release workflow checks the git tag matches
         public static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
         [STAThread]
         static void Main(string[] args)
