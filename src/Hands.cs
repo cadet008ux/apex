@@ -59,6 +59,12 @@ namespace Apex
         static readonly string[] Moves = { "click", "doubleclick", "rightclick", "hover", "type", "key", "scroll", "drag" };
 
         // Null when it can't be done in the background; the caller then borrows the real mouse.
+        // Word's page or Excel's grid to post keys and text to, when no dialog or menu of the app is open. Zero otherwise.
+        IntPtr OfficeCanvas()
+        {
+            if (Native.Popups(AgentWin).Any(p => Native.GetWindow(p, 4) != IntPtr.Zero && Native.TakesKeys(p))) return IntPtr.Zero;
+            return Native.Canvas(AgentWin);
+        }
         bool keyTips; // a bare alt or F10 just went to the real keyboard: the letters after it pick ribbon key tips, so they need it too
         string Bg(string a, Dictionary<string, object> s, int epoch)
         {
@@ -94,6 +100,17 @@ namespace Apex
                     try { if (it != null) h = new IntPtr(it.El.Current.NativeWindowHandle); } catch (ElementNotAvailableException) { }
                     if (it == null) h = Native.FocusIn(AgentWin);
                     bool enter = text.EndsWith("\n"); string body = enter ? text.Substring(0, text.Length - 1) : text;
+                    if (it == null)
+                    {
+                        // Word's page or Excel's grid, when that is where the typing goes (not a box or a dialog): posted characters.
+                        IntPtr cv = OfficeCanvas(); bool grid = cv != IntPtr.Zero && Native.ProcName(AgentWin) == "excel";
+                        if (cv != IntPtr.Zero && (h == cv || h == AgentWin || h == IntPtr.Zero) && !(clear && !grid))
+                        {
+                            if (clear && grid) Native.PostKey(cv, 0x2E); // Delete: empties the selected cells first
+                            Native.PostChars(cv, text, grid, Math.Max(GridOpenMs, 50), Math.Max(GridMoveMs, 40)); // posted keys need a little longer than real ones
+                            Settle(epoch, enter ? 200 : 30); return text.Length + " characters";
+                        }
+                    }
                     if (h != IntPtr.Zero && Native.IsEditClass(h) && (Native.Multiline(h) || !body.Contains("\n")))
                     {
                         if (clear) Native.SendText(h, 0x0C, 0, "");
@@ -138,8 +155,39 @@ namespace Apex
                     if (keyTips && tipKey) { if (ch[0] == 0x0D || ch[0] == 0x1B) keyTips = false; return null; }
                     keyTips = (ch.Count == 1 && ch[0] == 0x12) || (ch.Count == 2 && ch[0] == 0x12 && ch[1] >= 0x41 && ch[1] <= 0x5A) || (ch.Count == 1 && ch[0] == 0x79);
                     if (keyTips) return null;
+                    if (Native.ProcName(AgentWin) == "explorer" && Native.Class(AgentWin) == "CabinetWClass" && !Native.Popups(AgentWin).Any(Native.TakesKeys))
+                    {
+                        // File Explorer's own window shortcuts work posted to its frame: new folder, up, back and forward. (Its file
+                        // list ignores posted keys, so selecting, cut and paste stay on the real keyboard.)
+                        string kk = Json.Str(s, "keys").ToLowerInvariant().Replace(" ", "");
+                        if (kk == "ctrl+shift+n" || kk == "alt+up" || kk == "alt+left" || kk == "alt+right")
+                        {
+                            GuardKeys(false, Json.Str(s, "keys"), Json.Bool(s, "confirm"), true);
+                            for (int i = 0; i < times; i++) { Check(epoch); if (!Native.PostChord(AgentWin, ch)) return null; }
+                            Aimed(Json.Str(s, "keys")); Settle(epoch); return Json.Str(s, "keys") + (times > 1 ? " x" + times : "");
+                        }
+                    }
+                    {
+                        // Word and Excel take ctrl shortcuts posted with ctrl held in their own key state; Excel shift ones too.
+                        // Tested: Excel ctrl/shift letters, digits, arrows, Home/End, ctrl+a, ctrl+z; Word ctrl+letter (not shift: it moves without selecting).
+                        // Copy, cut and paste stay on the real keyboard (not tested), as does anything with alt or the Windows key.
+                        IntPtr cv = OfficeCanvas(); string app = cv == IntPtr.Zero ? "" : Native.ProcName(AgentWin);
+                        ushort last = ch[ch.Count - 1];
+                        bool mods = ch.Take(ch.Count - 1).All(k => k == 0x11 || (k == 0x10 && app == "excel")) && ch.Contains(0x11) || (app == "excel" && ch.Count == 2 && ch[0] == 0x10);
+                        bool clip = ch.Contains(0x11) && (last == 'C' || last == 'V' || last == 'X');
+                        if (cv == IntPtr.Zero && ch.Count >= 2 && (app.Length > 0 || Native.Canvas(AgentWin) != IntPtr.Zero)) Log.Write("key: " + Json.Str(s, "keys") + " on the real keyboard: a dialog or menu of the app is open: " + string.Join(", ", Native.Popups(AgentWin).Where(p => Native.GetWindow(p, 4) != IntPtr.Zero && Native.TakesKeys(p)).Select(p => Native.Class(p) + " \"" + Native.Title(p) + "\"").ToArray()));
+                        IntPtr fo = cv == IntPtr.Zero ? IntPtr.Zero : Native.FocusIn(AgentWin);
+                        if (cv != IntPtr.Zero && fo != cv && fo != AgentWin && fo != IntPtr.Zero) { Log.Write("key: " + Json.Str(s, "keys") + " on the real keyboard: the focus is in " + Native.Class(fo)); cv = IntPtr.Zero; }
+                        if (cv != IntPtr.Zero && ch.Count >= 2 && mods && !clip && last != 0x10 && last != 0x11 && last != 0x12)
+                        {
+                            GuardKeys(false, Json.Str(s, "keys"), Json.Bool(s, "confirm"), true);
+                            for (int i = 0; i < times; i++) { Check(epoch); if (!Native.PostChord(cv, ch)) { Log.Write("key: couldn't post " + Json.Str(s, "keys") + " in the background"); return null; } }
+                            Aimed(Json.Str(s, "keys")); Settle(epoch); return Json.Str(s, "keys") + (times > 1 ? " x" + times : "");
+                        }
+                    }
                     if (ch.Count != 1 || ch[0] == 0x10 || ch[0] == 0x11 || ch[0] == 0x12 || ch[0] == 0x5B) return null; // chords need the real keyboard
                     IntPtr h = Native.FocusIn(AgentWin); if (h == IntPtr.Zero) h = AgentWin;
+                    if (h == AgentWin) { IntPtr cv = OfficeCanvas(); if (cv != IntPtr.Zero) h = cv; }
                     if (!Native.Postable(h) && Native.PostableKey(ch[0])) { IntPtr pg = Native.PageAt(AgentWin); if (pg != IntPtr.Zero) h = pg; }
                     if ((Native.Drawn(h) || Native.Drawn(AgentWin)) && !(Native.Postable(h) && Native.PostableKey(ch[0]))) return null;
                     GuardKeys(ch[0] == 0x0D || ch[0] == 0x20, Json.Str(s, "keys"), Json.Bool(s, "confirm"), true);

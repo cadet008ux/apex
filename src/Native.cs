@@ -277,6 +277,82 @@ namespace Apex
                 ++n; if (text.Length <= 60 || n % 4 == 0) pause(8);
             }
         }
+        // ---- Office in the background: typing and shortcuts without the real keyboard ----
+        [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool on);
+        [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] s);
+        [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] s);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        // A dialog or menu that takes the keyboard: a dialog class, a menu, or a window with a title bar.
+        public static bool TakesKeys(IntPtr h)
+        {
+            string c = Class(h);
+            return c == "#32770" || (c == "NUIDialog" && Title(h).Length > 0) || c == "#32768" || c == "Net UI Tool Window" || c.StartsWith("bosa_sdm") || (GetWindowLong(h, -16) & 0x00C00000) == 0x00C00000;
+        }
+        // The window Word or Excel types into: Word's page (_WwG) or Excel's grid (EXCEL7). Zero for other apps.
+        public static IntPtr Canvas(IntPtr top)
+        {
+            string want = ProcName(top) == "winword" ? "_WwG" : ProcName(top) == "excel" ? "EXCEL7" : null; if (want == null) return IntPtr.Zero;
+            IntPtr found = IntPtr.Zero;
+            EnumChildWindows(top, delegate(IntPtr h, IntPtr l) { if (IsWindowVisible(h) && Class(h) == want) { found = h; return false; } return true; }, IntPtr.Zero);
+            return found;
+        }
+        // Waits until the app has handled what was posted to it. An app answers a sent message (WM_NULL) between posted ones, so
+        // each answered round lets at least one posted message through: n rounds cover n posted messages.
+        public static void Drain(IntPtr h, int n) { for (int i = 0; i < n; i++) if (!Responds(h, 3000)) return; }
+        // Text as posted characters. Excel moves between cells on Tab and Enter keys, so those go as keys there, and a cell's
+        // first character waits until Excel has moved and then until it has opened the cell (otherwise it is dropped), the same
+        // pauses as typing with the real keyboard (openMs, moveMs).
+        public static void PostChars(IntPtr h, string text, bool grid, int openMs, int moveMs)
+        {
+            bool cellStart = true, newRow = false;
+            foreach (char c in text.Replace("\r\n", "\n"))
+            {
+                if (grid && (c == '\t' || c == '\n')) { PostKey(h, (ushort)(c == '\t' ? 0x09 : 0x0D)); cellStart = true; newRow = c == '\n'; continue; }
+                // A new row can bring up Excel's Quick Analysis button, which briefly takes the next key: wait it out.
+                if (grid && cellStart) { Drain(h, 6); Thread.Sleep(newRow ? moveMs * 3 : moveMs); Drain(h, 2); }
+                if (grid && cellStart && PostTyped(h, c)) { }  // a cell starts editing on a key press; a bare character is sometimes dropped
+                else PostMessage(h, 0x102, new IntPtr(c == '\n' ? '\r' : c), new IntPtr(1));
+                if (grid && cellStart) { Drain(h, 4); Thread.Sleep(openMs); cellStart = false; }
+            }
+            Drain(h, text.Length * 3 + 4); // keys become key down, character and key up
+        }
+        // One character as a key press (down and up), with shift marked as held for capitals and symbols, so the app turns it
+        // into the character itself. False for characters the keyboard layout can't type that way.
+        public static bool PostTyped(IntPtr h, char c)
+        {
+            short k = VkKeyScan(c); if (k == -1 || (k & 0x600) != 0) return false;
+            ushort vk = (ushort)(k & 0xFF);
+            if ((k & 0x100) != 0) return PostChord(h, new List<ushort> { 0x10, vk });
+            PostKey(h, vk); return true;
+        }
+        // A shortcut such as ctrl+s, posted with its modifiers marked as held in the app's own keyboard state only (our thread
+        // shares that state while attached to the app's), then put back once the app has handled it. The user's keyboard is untouched.
+        public static bool PostChord(IntPtr h, List<ushort> keys)
+        {
+            uint pid, app = GetWindowThreadProcessId(h, out pid), me = GetCurrentThreadId();
+            if (!AttachThreadInput(me, app, true)) return false;
+            var before = new byte[256]; GetKeyboardState(before);
+            try
+            {
+                var held = (byte[])before.Clone(); ushort key = 0;
+                foreach (ushort k in keys)
+                {
+                    if (k == 0x11) { held[0x11] = 0x80; held[0xA2] = 0x80; } else if (k == 0x10) { held[0x10] = 0x80; held[0xA0] = 0x80; } else if (k == 0x12) { held[0x12] = 0x80; held[0xA4] = 0x80; } else key = k;
+                }
+                if (key == 0) return false;
+                Drain(h, 4); SetKeyboardState(held);
+                if (keys.Contains(0x12) && !keys.Contains(0x11))
+                {
+                    uint sc = MapVirtualKey(key, 0); int ext = Extended(key) ? 1 << 24 : 0;
+                    PostMessage(h, 0x104, new IntPtr(key), new IntPtr(1 | (int)(sc << 16) | ext | (1 << 29)));
+                    PostMessage(h, 0x105, new IntPtr(key), new IntPtr(unchecked((int)(1 | (sc << 16) | (uint)ext | (1u << 29) | 0xC0000000))));
+                }
+                else PostKey(h, key);
+                Drain(h, 8); // the modifiers stay marked as held until the app has handled the key
+                return true;
+            }
+            finally { SetKeyboardState(before); AttachThreadInput(me, app, false); }
+        }
         public static void PostKey(IntPtr h, ushort vk)
         {
             uint sc = MapVirtualKey(vk, 0); int ext = Extended(vk) ? 1 << 24 : 0;

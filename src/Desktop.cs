@@ -571,8 +571,14 @@ namespace Apex
             string opened; if (a == "click" && HoverOpens(s, epoch, out opened)) return opened;
             // After a hover opened a web menu, its items follow the pointer: a click that doesn't move it there picks the
             // item under the pointer instead. So these clicks use the real mouse, which goes to the item first.
-            if (a == "click" && Background && MenuPath(s)) return Borrow(() => Act(a, s, epoch), epoch);
-            if (Background && Moves.Contains(a)) { string r = Bg(a, s, epoch); return r ?? Borrow(() => Act(a, s, epoch), epoch); }
+            if (a == "click" && Background && MenuPath(s)) { Log.Write("borrowed for click in " + Native.ProcName(AgentWin) + ": a web menu item"); return Borrow(() => Act(a, s, epoch), epoch); }
+            if (Background && Moves.Contains(a))
+            {
+                string r = Bg(a, s, epoch); if (r != null) return r;
+                // Counted, so the benchmark shows which steps still need the user's mouse and keyboard.
+                Log.Write("borrowed for " + a + " in " + Native.ProcName(AgentWin) + ": " + Desktop.Clip(Json.Str(s, "keys") + Json.Str(s, "label") + (s.ContainsKey("x") ? " at x,y" : s.ContainsKey("id") ? " by id" : ""), 80));
+                return Borrow(() => Act(a, s, epoch), epoch);
+            }
             return Act(a, s, epoch);
         }
         // A web menu item that opens a submenu: clicking it can count as choosing it (and end a form or a test). It is
