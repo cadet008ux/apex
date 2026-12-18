@@ -29,6 +29,12 @@ After each step it waits only until the window stops changing, rather than a fix
 
 Web pages in Chrome, Edge and Brave, and apps built the same way (VS Code, Slack, Discord), also take clicks at a spot (x,y), drags, scrolling and keys such as Tab, Enter, Esc and the arrows in the background, sent straight to the page. Text typed into their fields goes in as keystrokes, also in the background, so suggestion lists and search-as-you-type boxes react the way they do for you. Apex reads the field back afterwards, and fixes it if a letter went astray.
 
+Fields that suggest entries as you type (cities, airports, addresses, names) usually only count once a suggestion is chosen. The AI can name the suggestion it expects along with the text. Apex then types, waits for the list, and clicks the match in the same go. If the AI didn't name one, Apex tells it which suggestions opened, and won't click whatever the open list is covering until one is chosen or the list is closed. A field that takes no typing at all (many date fields) is marked as read only in what the AI sees, so it clicks the field and uses the picker that opens.
+
+A control can be clicked several times in one step, such as a calendar's Next arrow. Pages often redraw such a control after each click. Apex finds it again each time.
+
+In Calculator, or any window with an on-screen keypad, the AI gives Apex the sum as text, such as "37*48=". Apex presses the matching buttons itself, in the background. Left to pick the digit buttons one by one, the AI sometimes hit the button next to the one it meant.
+
 In web menus, clicking an item that opens a submenu can count as choosing it. So Apex points at such an item first, and only clicks if nothing opened. After that, clicks on that menu's items use the real mouse for a moment, because these menus follow the pointer.
 
 Some things still need the real mouse and keyboard: shortcuts with Ctrl or Alt, single letter keys pressed into a web page (as in a game), browser toolbars and tabs, and other apps that draw their own controls, like games. For those, Apex waits until you stop moving the mouse and typing for a moment. Then it brings its window forward, does the step, and puts your window and cursor back where they were. Moving the mouse during that moment stops it. Arrow keys and space for a web page (a game like 2048, a slideshow) go to the page even if the browser's focus was up in its address bar: Apex first clicks an empty part of the page.

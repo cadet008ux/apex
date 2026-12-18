@@ -94,7 +94,17 @@ namespace Apex
         public Lessons Lessons; public Skills Skills; public Func<string> AppName;
         int still, repeat, nudges; string lastSteps;
         bool quietEnd, held; // the last act did something but changed nothing; a "done" after it was already held once
-        public void NewCommand() { still = repeat = nudges = 0; lastSteps = null; quietEnd = held = false; DropFeeds(); }
+        public void NewCommand() { still = repeat = nudges = 0; lastSteps = null; quietEnd = held = false; acts = unseen = 0; byEye = false; DropFeeds(); }
+        // A/B (--fewpics): an act result brings its picture only when the AI has a use for it. Off by default.
+        public bool FewPics; int acts, unseen; bool byEye;
+        // The picture goes with the first result of a command, whenever the AI is working from pictures (x,y steps, a
+        // screenshot), when something went wrong or nothing changed, when the list says little, and every third result regardless.
+        bool WantsPicture(Dictionary<string, object> a, string r)
+        {
+            if (ByEye(a)) byEye = true;
+            bool yes = !FewPics || acts == 0 || byEye || !AllOk(r) || !pc.Changed || pc.Surprise || pc.Thin || unseen >= 2;
+            acts++; unseen = yes ? 0 : unseen + 1; if (FewPics) Log.Write(yes ? "picture sent" : "picture left out"); return yes;
+        }
         static readonly HashSet<string> Doers = new HashSet<string> { "click", "doubleclick", "rightclick", "type", "key", "drag" };
         // The model is about to finish right after a batch that clicked, typed or pressed keys and changed nothing on screen.
         // Once per command, Apex asks it to check first instead of ending. Null when there's nothing to hold.
@@ -150,9 +160,11 @@ namespace Apex
                     // here: no second round just to say so. Anything less and it gets the screen back as usual.
                     if (done.Length > 0 && FastDone && seen == r && pc.Changed && !pc.Surprise && pc.Live && AllOk(r) && !ByEye(a) && EndTurn != null && EndTurn(done))
                     { Log.Write("fast finish after " + steps + " steps"); return Text("Every step worked. Apex ended your turn and told the user: " + done, false); }
+                    if (!WantsPicture(a, r)) return Text(seen + "\n(No picture with this result: every step worked and the list above shows what changed. Call screenshot if you need to see the window.)", false);
                     return WithPictures(name, seen);
                 }
                 if (name == "look" || name == "screenshot") quietEnd = false; // it is checking
+                if (name == "screenshot") byEye = true;
                 if (name == "look")
                 {
                     string snap = pc.Snapshot(); pc.Told(snap); if (Json.Bool(a, "text") && !pc.LastHadText) { string seen = pc.ReadText(); snap += seen.Length > 0 ? seen : "(No text could be read from a picture of the window.)\n"; }
@@ -460,11 +472,14 @@ How to work
 - A list may end with TEXT ON SCREEN: words read from a picture of the window, for apps that don't list their controls. Click them with x,y and the text as label. look with text:true reads them for any window.
 - With x,y, write label as the text on the thing you aim at, as it reads on screen. Apex checks it: a near miss moves to the control with that name, and a click on a different named control is refused once.
 - Use hover to point at a control without clicking, when it opens on hover (submenus, hover menus, tooltips). Menu items in web pages often open their submenu on hover, and web pages don't always mark which ones have one ([has submenu] when they do). For a menu path such as A>B>C, hover A, then B, and click only C; clicking a parent item can count as choosing it. Hover one level per act call so you see the new items.
+- In a calculator or other on-screen keypad, enter numbers and operators with one type step and no id, such as text ""37*48="". Apex presses the matching buttons itself. Don't click digit buttons by id: it is easy to hit the one next to it.
+- To press the same control several times (a calendar's Next arrow, a + button, a stepper), give times on one click step. Apex finds the control again each time, also when the page redraws it.
 - Prefer keyboard shortcuts and direct addresses over hunting through menus. Use open for apps and web addresses.
 - When the request says HANDS: own, you work in the background with your own cursor while the user keeps using their mouse and keyboard. ACTIVE WINDOW is the window you work in, even when it is behind theirs. focus switches your window without bringing it forward; add show:true only when the user wants to see it. Prefer ids: clicking and typing by id stays in the background, while x,y, drags, shortcuts with ctrl or alt, and some apps need the real mouse for a moment.
 - Give steps a short 'why' when it helps the user follow along, such as 'Opening the budget sheet'.
 - Check the returned screen before saying something worked. If it didn't, say so.
-- Before you press Submit, OK, Search or Done on a form, check in the newest list that every field shows what you meant (dates, times, choices). Date and time pickers often ignore typed text or read it another way: if a field doesn't show it, use the picker. Fields with a suggestion list may need one of the suggestions picked.
+- Before you press Submit, OK, Search or Done on a form, check in the newest list that every field shows what you meant (dates, times, choices). Date and time pickers often ignore typed text or read it another way: if a field doesn't show it, use the picker. A field marked [read only] takes no typing at all: click it and use what opens.
+- A field that suggests entries as you type (cities, airports, addresses, names, tags) usually only counts once a suggestion is chosen. Put pick on that type step: the suggestion you expect, or part of it (a city, a code). Apex types, waits for the list and clicks the match, all in the same batch, so the steps after it can go on. Without pick, the result tells you which suggestions opened.
 - Don't reload, go back from or leave a page the user's task is on unless they ask: it can lose their work or change the task.
 - Speech recognition makes mistakes. Read the request for what was probably meant; if two readings would do different things, ask.
 - When the user interrupts or corrects you, drop the old plan and follow the new words.
@@ -498,7 +513,8 @@ Limits
   ""label"":{""type"":""string"",""description"":""What is at x,y, such as the button's text""},""name"":{""type"":""string"",""description"":""Instead of id or x,y: the exact text of a link, button or field anywhere in the window, also far down a long page. Apex finds it and scrolls to it.""},
   ""text"":{""type"":""string"",""description"":""type: the text. With id or x,y it clicks there first.""},
   ""clear"":{""type"":""boolean"",""description"":""type: replace what is in the field""},
-  ""keys"":{""type"":""string"",""description"":""key: such as ctrl+s, enter, alt+f4""},""times"":{""type"":""integer""},
+  ""pick"":{""type"":""string"",""description"":""type: for a field that suggests entries as you type, the suggestion to choose once the list opens (its text, or part of it)""},
+  ""keys"":{""type"":""string"",""description"":""key: such as ctrl+s, enter, alt+f4""},""times"":{""type"":""integer"",""description"":""key, click: how many times (a calendar's Next arrow, a + button)""},
   ""direction"":{""type"":""string"",""enum"":[""up"",""down"",""left"",""right""]},""amount"":{""type"":""integer"",""description"":""scroll: wheel clicks""},
   ""ms"":{""type"":""integer""},
   ""moves"":{""type"":""integer"",""description"":""play2048: most moves to make (default 5000)""},""keep_going"":{""type"":""boolean"",""description"":""play2048: go on past the 2048 tile until the game is over""},

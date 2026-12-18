@@ -92,7 +92,10 @@ namespace Apex
                     Item it = null; string label = "";
                     Phase("background type"); if (slowApp) return null; // the real keyboard, without first asking the app where its focus is
                     if (s.ContainsKey("x") && !s.ContainsKey("id")) return null;
-                    if (!s.ContainsKey("id")) NotOmnibox(AgentWin, AgentFocus);
+                    // No field named, right after a click on a text field: that field. Still there and on screen, or it isn't used.
+                    Item clicked = !s.ContainsKey("id") && lastField != null && Safe(() => (object)Center(lastField)) != null ? lastField : null;
+                    if (clicked != null) { it = clicked; label = it.Name; Touched = it; Log.Write("type: into the field just clicked, \"" + Clip(label, 40) + "\""); GuardClick(Center(it), label, it, false, Json.Str(s, "why")); }
+                    else if (!s.ContainsKey("id")) NotOmnibox(AgentWin, AgentFocus);
                     if (s.ContainsKey("id")) { Locate(s, out label, out it); GuardClick(Center(it), label, it, false, Json.Str(s, "why")); }
                     GuardKeys(text.Contains("\n"), text, Json.Bool(s, "confirm"), false);
                     Check(epoch); if (it != null) Show(it, Center(it));
@@ -111,7 +114,8 @@ namespace Apex
                             Settle(epoch, enter ? 200 : 30); return text.Length + " characters";
                         }
                     }
-                    if (h != IntPtr.Zero && Native.IsEditClass(h) && (Native.Multiline(h) || !body.Contains("\n")))
+                    bool pick = s.ContainsKey("pick") && Suggesting; // a suggestion list only opens for real key presses, so the quiet ways of setting text are skipped
+                    if (!pick && h != IntPtr.Zero && Native.IsEditClass(h) && (Native.Multiline(h) || !body.Contains("\n")))
                     {
                         if (clear) Native.SendText(h, 0x0C, 0, "");
                         else if (it != null) { int n = (int)Native.SendMessage(h, 0x0E, IntPtr.Zero, IntPtr.Zero); Native.SendMessage(h, 0xB1, new IntPtr(n), new IntPtr(n)); }
@@ -133,7 +137,7 @@ namespace Apex
                     // No field named: the field that has focus in the page, if there is one.
                     Item into = it ?? FocusedField(e);
                     if (into != null) { string web = WebType(into, body, clear, enter, epoch); if (web != null) return web; }
-                    object pat; if (e == null || enter || !e.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) return null;
+                    object pat; if (e == null || enter || pick || !e.TryGetCurrentPattern(ValuePattern.Pattern, out pat)) return null;
                     var v = (ValuePattern)pat; if (v.Current.IsReadOnly || e.Current.ControlType == ControlType.Document) return null;
                     string before = clear ? "" : (v.Current.Value ?? "");
                     string had = v.Current.Value ?? ""; bool secret = Safe(() => (object)e.Current.IsPassword) is bool && e.Current.IsPassword;
@@ -199,8 +203,21 @@ namespace Apex
                     string dir = Json.Str(s, "direction"); int amt = Math.Max(1, Math.Min(30, Json.Int(s, "amount", 5)));
                     bool vertical = dir != "left" && dir != "right", forward = dir == "down" || dir == "right";
                     Item it = null; string label; System.Drawing.Point p;
-                    if (s.ContainsKey("id") || s.ContainsKey("x")) p = Locate(s, out label, out it);
+                    bool spot = s.ContainsKey("x") && !s.ContainsKey("id");
+                    if (spot && Json.Str(s, "label").Length == 0)
+                    {
+                        // A bare point is enough for scrolling: it is harmless, and the wheel goes to whatever is under it.
+                        p = FromShot(Json.Int(s, "x", -1), Json.Int(s, "y", -1)); Room(p);
+                    }
+                    else if (s.ContainsKey("id") || s.ContainsKey("x")) p = Locate(s, out label, out it);
                     else { Native.RECT r; Native.GetWindowRect(AgentWin, out r); p = new System.Drawing.Point((r.L + r.R) / 2, (r.T + r.B) / 2); }
+                    // At a point in a web page, the wheel is posted there, so the list or panel under the point scrolls
+                    // and not the whole page.
+                    if (spot)
+                    {
+                        IntPtr t0 = TopAt(p.X, p.Y), pg0 = t0 == IntPtr.Zero ? IntPtr.Zero : Native.PageAt(t0, p.X, p.Y);
+                        if (Native.Postable(pg0)) { for (int i = 0; i < amt; i++) { Check(epoch); Native.PostWheel(pg0, p.X, p.Y, forward ? -120 : 120, !vertical); Thread.Sleep(12); } Settle(epoch); return dir + " " + amt; }
+                    }
                     AutomationElement owner; var sp = Scroller(it != null ? it.El : Safe(() => AutomationElement.FromHandle(AgentWin)), vertical, it == null, out owner);
                     IntPtr bar = IntPtr.Zero;
                     if (owner != null) try { bar = new IntPtr(owner.Current.NativeWindowHandle); } catch (ElementNotAvailableException) { }
@@ -240,7 +257,7 @@ namespace Apex
                 case "drag":
                 {
                     // Only into a page window; elsewhere a drag needs the real mouse.
-                    string label; Item it; var p = Locate(s, out label, out it, true); var e = FromShot(Json.Int(s, "to_x", -1), Json.Int(s, "to_y", -1));
+                    string label; Item it; var p = DragFrom(s, out label, out it); var e = FromShot(Json.Int(s, "to_x", -1), Json.Int(s, "to_y", -1));
                     IntPtr top = TopAt(p.X, p.Y); if (top == IntPtr.Zero || TopAt(e.X, e.Y) != top) return null;
                     IntPtr h = Native.PageAt(top, p.X, p.Y); if (!Native.Postable(h) || Native.PageAt(top, e.X, e.Y) != h) return null;
                     GuardClick(p, label, it, Json.Bool(s, "confirm"), Json.Str(s, "why")); Check(epoch);
@@ -274,7 +291,8 @@ namespace Apex
             var p = Center(it); IntPtr top = TopAt(p.X, p.Y); if (top == IntPtr.Zero) { Log.Write("web type: not over the window"); return null; }
             IntPtr pg = Native.PageAt(top, p.X, p.Y); if (!Native.Postable(pg)) { Log.Write("web type: no page window there (" + Native.Class(pg) + ")"); return null; }
             object pat; ValuePattern v = it.El.TryGetCurrentPattern(ValuePattern.Pattern, out pat) ? (ValuePattern)pat : null;
-            string had = v == null ? null : Safe(() => v.Current.Value) ?? "";
+            string had = v == null ? null : Safe(() => v.Current.Value) ?? ""; bool readOnly = v != null && Safe(() => (object)v.Current.IsReadOnly) is bool && v.Current.IsReadOnly;
+            typedIn = it;
             Check(epoch); Native.PostClick(pg, p.X, p.Y, false, 1);
             // Characters sent before the page has moved focus to the field go elsewhere: wait for it (at most 200 ms; a window
             // in the background may never report focus, and a dropped first letter is put back below anyway).
@@ -287,7 +305,10 @@ namespace Apex
             if (!clear) Native.PostKey(pg, 0x23); // End: add to what is there
             Native.PostChars(pg, body, ms => Pause(ms, epoch));
             string now = had;
-            if (v != null) for (int k = 0; k < 24 && !Same(now, body); k++) { Pause(25, epoch); now = Safe(() => v.Current.Value) ?? ""; }
+            // Read back until the field shows the text. Text that arrived whole but for its first letter (see below) isn't
+            // waited on any longer once it has held still for a few looks.
+            string tail = body.Length > 1 ? Regex.Replace(body.Substring(1), @"\s+", "") : null; int lostFirst = 0;
+            if (v != null) for (int k = 0; k < 24 && !Same(now, body) && lostFirst < 4; k++) { Pause(25, epoch); now = Safe(() => v.Current.Value) ?? ""; lostFirst = tail != null && Regex.Replace(now, @"\s+", "") == tail ? lostFirst + 1 : 0; }
             // Only the first letter lost (Chrome sometimes drops it): put it back the same way, at the start.
             if (v != null && body.Length > 0 && !Same(now, body) && (clear || had.Length == 0) && Regex.Replace(now, @"\s+", "") == Regex.Replace(body.Substring(1), @"\s+", ""))
             {
@@ -297,7 +318,12 @@ namespace Apex
             }
             // The field reads as before, or empty: the page takes the keys itself (a terminal, a game, a custom editor).
             // Setting the value on top would type it twice, so say so and let the AI look.
-            if (v != null && body.Length > 0 && (now == had || now.Length == 0)) { Log.Write("web type: field unchanged"); if (enter) Native.PostKey(pg, 0x0D); Settle(epoch, 120); return body.Length + " characters typed, but the field still reads \"" + Clip(now, 60) + "\": the page may take keys itself. Check the screen before going on."; }
+            if (v != null && body.Length > 0 && (now == had || now.Length == 0))
+            {
+                Log.Write("web type: field unchanged" + (readOnly ? " (read only)" : "")); if (enter) Native.PostKey(pg, 0x0D); Settle(epoch, 120);
+                if (readOnly) return body.Length + " characters typed, but this field is read only and takes no typing: it still reads \"" + Clip(now, 60) + "\". Clicking it has opened its picker if it has one; use that. Check the screen before going on.";
+                return body.Length + " characters typed, but the field still reads \"" + Clip(now, 60) + "\": the page may take keys itself. Check the screen before going on.";
+            }
             if (v != null && !Same(now, body)) Log.Write("web type: read back \"" + Clip(now, 40) + "\""); // reported below; masks and formatters change text on purpose
             if (enter) { Native.PostKey(pg, 0x0D); Settle(epoch, 200); } else Settle(epoch, 60);
             string n = body.Length + (enter ? 1 : 0) + " characters";

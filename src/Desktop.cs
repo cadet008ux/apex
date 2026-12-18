@@ -156,6 +156,7 @@ namespace Apex
         // ---------- text read from a picture of the window (OCR, on this PC) ----------
         List<Ocr.Phrase> ocrSeen = new List<Ocr.Phrase>(); // the newest phrases, in screen pixels
         public bool LastHadText;                           // the newest Snapshot already includes them
+        public bool Thin { get { return items.Count < 8 || LastHadText; } } // the newest list says little about the window: few controls, or only words read from a picture
         // Phrases read from the window as it looks now, with x,y in screenshot pixels (the same as every picture the AI gets).
         public string ReadText(int max = 150)
         {
@@ -192,7 +193,7 @@ namespace Apex
             var c = new CacheRequest(); c.TreeFilter = Automation.ControlViewCondition;
             c.Add(AutomationElement.NameProperty); c.Add(AutomationElement.ControlTypeProperty); c.Add(AutomationElement.BoundingRectangleProperty);
             c.Add(AutomationElement.IsPasswordProperty); c.Add(AutomationElement.IsEnabledProperty); c.Add(AutomationElement.HelpTextProperty);
-            c.Add(ValuePattern.ValueProperty); c.Add(TogglePattern.ToggleStateProperty); c.Add(SelectionItemPattern.IsSelectedProperty); if (RichCache) { c.Add(ExpandCollapsePattern.ExpandCollapseStateProperty); if (Aria != null) c.Add(Aria); }
+            c.Add(ValuePattern.ValueProperty); c.Add(TogglePattern.ToggleStateProperty); c.Add(SelectionItemPattern.IsSelectedProperty); if (RichCache) { c.Add(ExpandCollapsePattern.ExpandCollapseStateProperty); c.Add(ValuePattern.IsReadOnlyProperty); if (Aria != null) c.Add(Aria); }
             return c;
         }
         static readonly ControlType[] Kinds = { ControlType.Button, ControlType.CheckBox, ControlType.ComboBox, ControlType.DataItem, ControlType.Document, ControlType.Edit,
@@ -215,7 +216,7 @@ namespace Apex
                 // thousands of controls below the fold, and reading them takes seconds.
                 if (!farOk.TryGetValue(page, out known))
                 {
-                    known = true; string why = ""; int docs_ = 0; bool browser = Browsers.Contains(Native.ProcName(new IntPtr(hw))), small = false;
+                    known = true; string why = ""; int docs_ = 0; bool browser = Browsers.Contains(Native.ProcName(new IntPtr(hw))), small = false, unsure = false;
                     if (browser)
                     {
                         try
@@ -234,11 +235,13 @@ namespace Apex
                             }
                             docs_ = docs.Count;
                         }
-                        catch (ElementNotAvailableException) { why += " gone"; } catch (InvalidOperationException) { why += " invalid"; } catch (System.Runtime.InteropServices.COMException) { why += " com"; }
+                        catch (ElementNotAvailableException) { why += " gone"; unsure = true; } catch (InvalidOperationException) { why += " invalid"; unsure = true; } catch (System.Runtime.InteropServices.COMException) { why += " com"; unsure = true; }
+                        if (docs_ == 0) unsure = true; // no page yet (a browser that is still switching its accessibility on): ask again next time
                         if (!small) known = false; // a browser that doesn't say how long the page is (Firefox): assume long
-                        if (!known && docs_ > 0) Log.Write("page size:" + why + " -> only what is on screen is listed");
+                        if (!known && (docs_ > 0 || Program.Verbose)) Log.Write("page size:" + why + " (" + docs_ + " pages) -> only what is on screen is listed");
+                        else if (Program.Verbose) Log.Write("page size:" + why + " -> off-screen controls are listed too");
                     }
-                    if (known == false) { if (farOk.Count > 200) farOk.Clear(); farOk[page] = false; }
+                    if (known == false && !unsure) { if (farOk.Count > 200) farOk.Clear(); farOk[page] = false; }
                 }
                 far = known;
             }
@@ -271,6 +274,8 @@ namespace Apex
                 {
                     var v = e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) as string;
                     if (!string.IsNullOrEmpty(v)) line.Append(" = \"").Append(Clip(Clean(v), 160)).Append('"');
+                    // A text box that takes no typing (a date field that only opens a calendar, say).
+                    if (RichCache && ct == ControlType.Edit) { var ro = e.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true); if (ro is bool && (bool)ro) line.Append(" [read only]"); }
                 }
                 var ts = e.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true); if (ts is ToggleState) line.Append((ToggleState)ts == ToggleState.On ? " [on]" : " [off]");
                 var sel = e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true); if (sel is bool && (bool)sel) line.Append(" [selected]");
@@ -487,7 +492,7 @@ namespace Apex
         // snapshot false: no control list at the end (instant commands, which nobody reads it for).
         public string Run(IEnumerable steps, bool snapshot = true)
         {
-            int epoch = Epoch; if (!Live) return Stopped; LastRunStart = DateTime.UtcNow;
+            int epoch = Epoch; if (!Live) return Stopped; LastRunStart = DateTime.UtcNow; openList = System.Windows.Rect.Empty; openFor = null; lastField = null;
             var o = new StringBuilder(); int n = 0; bool failed = false; var known = steps as IList; string before = lastScreen;
             lock (gate) try
             {
@@ -505,7 +510,7 @@ namespace Apex
                     var s = raw as Dictionary<string, object>; n++;
                     if (s == null) { o.AppendLine(n + ". FAILED: a step must be an object"); failed = true; break; }
                     string a = Json.Str(s, "do");
-                    try { Check(epoch); AimNote = null; Touched = null; ByName(s); string r = Step(a, s, epoch); FollowNewWindow(); bool unsure = r.Contains("before going on"); o.AppendLine(n + (unsure ? ". NOT SURE: " : ". ok ") + r + (AimNote != null ? " (" + AimNote + ")" : "")); Record(a, s); Log.Write("step " + a + (unsure ? " unsure " : " ok ") + Clip(Json.Text(s), 160)); if (Did != null && a != "wait") Did(Past(a, s, r)); if (unsure) { failed = true; break; } }
+                    try { Check(epoch); AimNote = null; Touched = null; ByName(s); string r = Step(a, s, epoch); FollowNewWindow(); NoteField(a, s); bool unsure = r.Contains("before going on"); o.AppendLine(n + (unsure ? ". NOT SURE: " : ". ok ") + r + (AimNote != null ? " (" + AimNote + ")" : "")); Record(a, s); Log.Write("step " + a + (unsure ? " unsure " : " ok ") + Clip(Json.Text(s), 160)); if (Did != null && a != "wait") Did(Past(a, s, r)); if (unsure) { failed = true; break; } }
                     catch (OperationCanceledException) { Log.Write("step " + a + " stopped"); return o + (n + ". " + Stopped); }
                     catch (StepException e) { o.AppendLine(n + ". FAILED: " + e.Message); Log.Write("step " + a + " failed " + Clip(Json.Text(s), 160) + ": " + e.Message); failed = true; break; }
                     catch (ElementNotAvailableException) { o.AppendLine(n + ". FAILED: that control is gone. Use the new list below."); failed = true; break; }
@@ -673,7 +678,19 @@ namespace Apex
             string why = Json.Str(s, "why"); if (Doing != null) Doing(Describe(a, s));
             bool flagged = Json.Bool(s, "confirm");
             if (Mode == Permit.Look && a != "focus" && a != "scroll" && a != "wait" && a != "hover") throw new StepException("Look only mode is on, so nothing can be clicked, typed or opened. Use point to show the user instead.");
+            typedIn = null; ListInTheWay(a, s); if (a == "type") NoteListBefore(s);
             if (a != "wait") Before(); Phase("ready");
+            if (a == "type") { var pad = KeypadKeys(s); if (pad != null) return PressKeypad(pad, s, epoch); }
+            // A click can be repeated (a calendar's Next arrow, a + button): each one waits for the window to take it.
+            int reps = a == "click" ? Math.Max(1, Math.Min(30, Json.Int(s, "times", 1))) : 1;
+            string done = Dispatch(a, s, epoch);
+            bool asked = approved; // the user is asked about a repeated click once, not every time
+            try { for (int i = 1; i < reps; i++) { Check(epoch); approved = true; Before(); done = Dispatch(a, s, epoch); } } finally { approved = asked; }
+            if (reps > 1) done += " x" + reps;
+            return a == "type" ? AfterTyping(s, done, epoch) : done;
+        }
+        string Dispatch(string a, Dictionary<string, object> s, int epoch)
+        {
             if (a == "play2048") return Play2048(s, epoch);
             string opened; if (a == "click" && HoverOpens(s, epoch, out opened)) return opened;
             // After a hover opened a web menu, its items follow the pointer: a click that doesn't move it there picks the
@@ -795,7 +812,7 @@ namespace Apex
                 }
                 case "drag":
                 {
-                    string label; Item it; var p = Locate(s, out label, out it, true); var e = FromShot(Json.Int(s, "to_x", -1), Json.Int(s, "to_y", -1));
+                    string label; Item it; var p = DragFrom(s, out label, out it); var e = FromShot(Json.Int(s, "to_x", -1), Json.Int(s, "to_y", -1));
                     Room(e); GuardClick(p, label, it, flagged, why); GuardClick(e, label, null, false, why); Check(epoch);
                     Native.Move(p.X, p.Y); Native.Button(false, false);
                     try { for (int i = 1; i <= 14; i++) { Native.Move(p.X + (e.X - p.X) * i / 14, p.Y + (e.Y - p.Y) * i / 14); Pause(12, epoch); } }
@@ -981,6 +998,12 @@ namespace Apex
             ControlType.ListItem, ControlType.TreeItem, ControlType.Edit, ControlType.ComboBox, ControlType.SplitButton, ControlType.DataItem };
         // A step with name and no id or x,y: the control with exactly that name, wherever it is in the window (a long page
         // lists only what is on screen). It gets an id, and the step goes on as if it had been given that id.
+        // Where a drag starts: by id as usual, or a bare x,y taken as it is (sliders and scroll bars rarely have a name to check it against).
+        System.Drawing.Point DragFrom(Dictionary<string, object> s, out string label, out Item it)
+        {
+            if (s.ContainsKey("x") && !s.ContainsKey("id") && Json.Str(s, "label").Length == 0) { it = null; label = "that spot"; var p = FromShot(Json.Int(s, "x", -1), Json.Int(s, "y", -1)); Room(p); return p; }
+            return Locate(s, out label, out it, true);
+        }
         void ByName(Dictionary<string, object> s)
         {
             string name = Json.Str(s, "name").Trim(); if (name.Length == 0 || s.ContainsKey("id") || s.ContainsKey("x")) return;
@@ -1005,7 +1028,7 @@ namespace Apex
             if (old.Name.Length == 0) return null;
             Snapshot(); var same = items.Where(k => k.Value.Role == old.Role && k.Value.Name == old.Name && !k.Value.Far).ToList();
             if (same.Count != 1) return null;
-            AimNote = "it had been redrawn; used the new \"" + Clip(old.Name, 40) + "\", id " + same[0].Key; Log.Write("refound " + old.Role + " \"" + Clip(old.Name, 40) + "\": id " + oldId + " -> " + same[0].Key);
+            AimNote = "it had been redrawn; used the new \"" + Clip(old.Name, 40) + "\""; Log.Write("refound " + old.Role + " \"" + Clip(old.Name, 40) + "\": id " + oldId + " -> " + same[0].Key);
             return same[0].Value;
         }
         // aim: an x,y step that acts there (click, hover, type, the start of a drag) is checked against its label first.
@@ -1020,7 +1043,9 @@ namespace Apex
                 catch (Exception e)
                 {
                     if (!(e is ElementNotAvailableException) && !(e is StepException && e.Message.EndsWith("no longer on screen."))) throw;
-                    var again = Refind(it, id); if (again == null) throw; it = again; c = Center(it);
+                    // The old id goes on meaning this control for the rest of the batch (the AI wrote its steps against the
+                    // old list): a calendar's Next arrow is redrawn on every click, and is clicked several times in a row.
+                    var again = Refind(it, id); if (again == null) throw; it = again; items[id] = again; c = Center(it);
                 }
                 Touched = it; Room(c); return c;
             }

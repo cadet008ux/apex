@@ -55,7 +55,8 @@ namespace Apex
     static class Program
     {
         public static bool JustUpdated; // started by an update, in place of the old version
-        public const string Version = "0.2.9"; // bump for each release; the release workflow checks the git tag matches
+        public static bool Verbose;     // tests: extra detail in the log (--verbose)
+        public const string Version = "0.2.10"; // bump for each release; the release workflow checks the git tag matches
         public static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
         [STAThread]
         static void Main(string[] args)
@@ -933,6 +934,9 @@ namespace Apex
                     Log.Write("TEST delta\n" + sb);
                 }
                 else if (a[i] == "--nofast") tools.FastDone = false;   // A/B: the model always gets the result back
+                else if (a[i] == "--verbose") Program.Verbose = true;
+                else if (a[i] == "--fewpics") tools.FewPics = true;     // A/B: act results bring a picture only when the AI has a use for it
+                else if (a[i] == "--nosuggest") pc.Suggesting = false;  // A/B: type steps don't wait for suggestion lists, and pick is ignored
                 else if (a[i] == "--diffs") useDiffs = true;            // A/B: act results give only what changed when little did
                 else if (a[i] == "--freshids") pc.StableIds = false;   // A/B: every list numbered afresh
                 else if (a[i] == "--nofar") pc.ListFar = false;        // A/B: only controls on screen are listed
@@ -1050,7 +1054,7 @@ namespace Apex
                 {
                     lock (sending)
                     {
-                        brain.Interrupt(); tools.NewCommand(); pc.Claim(); pc.StartRecording(); commandText = t; pc.Diffs = !brain.UsesApi && useDiffs; string snap = pc.Snapshot(); pc.Told(snap); var pics = Pictures(false); if (pc.Epoch != mine) return;
+                        brain.Interrupt(); tools.NewCommand(); pc.Claim(); pc.StartRecording(); commandText = t; pc.Diffs = !brain.UsesApi && useDiffs; string snap = pc.Snapshot(); pc.Told(snap); if (Program.Verbose) Log.Write("TEST first list\n" + snap); var pics = Pictures(false); if (pc.Epoch != mine) return;
                         var learned = lessons.For(Native.ProcName(pc.Target())); var prefs = lessons.For(Lessons.Any);
                         string prefNote = prefs.Count == 0 ? "" : "PREFERENCES the user asked you to remember:\n- " + string.Join("\n- ", prefs.ToArray()) + "\n";
                         string earlierNote = ""; if (freshTalk) { freshTalk = false; earlierNote = Earlier(t); }
