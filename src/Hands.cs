@@ -453,7 +453,7 @@ namespace Apex
         }
 
         // The agent window as it looks, even behind other windows.
-        Bitmap WindowShot(IntPtr w, out System.Drawing.Point origin)
+        public Bitmap WindowShot(IntPtr w, out System.Drawing.Point origin)
         {
             Native.RECT r; origin = System.Drawing.Point.Empty;
             if (!Native.GetWindowRect(w, out r) || r.R - r.L < 20 || r.B - r.T < 20 || Native.Minimized(w)) return null;

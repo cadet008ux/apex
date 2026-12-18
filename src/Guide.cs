@@ -27,10 +27,22 @@ namespace Apex
         // For numbers: a picture of the screen taken before they are drawn, and the window they belong to (screen pixels).
         // A number goes beside its control only where the picture is blank, so it never covers the words next to a link,
         // and never outside the window.
-        System.Drawing.Bitmap under; System.Drawing.Rectangle within;
+        System.Drawing.Bitmap under; System.Drawing.Rectangle within; int[] px; int pw, ph; // px: the picture's pixels, read once
+        public System.Drawing.Rectangle Home; // for labels: the window being explained, which they stay inside
+        void Under(System.Drawing.Bitmap b) { if (under != null) under.Dispose(); under = b; px = null; }
+        bool Pixels()
+        {
+            if (under == null) return false; if (px != null) return true;
+            try
+            {
+                pw = under.Width; ph = under.Height; var d = under.LockBits(new System.Drawing.Rectangle(0, 0, pw, ph), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                try { var a = new int[pw * ph]; for (int y = 0; y < ph; y++) System.Runtime.InteropServices.Marshal.Copy(new IntPtr(d.Scan0.ToInt64() + (long)y * d.Stride), a, y * pw, pw); px = a; } finally { under.UnlockBits(d); }
+            } catch { px = null; }
+            return px != null;
+        }
         public void Show(List<GuideMark> more, bool add, int ms, System.Drawing.Bitmap picture, System.Drawing.Rectangle window)
         {
-            if (under != null) under.Dispose(); under = picture; within = window; Show(more, add, ms);
+            Under(picture); within = window; Show(more, add, ms);
         }
         bool Inside(Rect t, double k)
         {
@@ -39,19 +51,26 @@ namespace Apex
             return x >= within.Left - 1 && y >= within.Top - 1 && x + t.Width * k <= within.Right + 1 && y + t.Height * k <= within.Bottom + 1;
         }
         // Nearly one flat colour: nothing is written or drawn there.
-        bool Blank(Rect t, double k)
+        bool Blank(Rect t, double k) { return Clutter(t, k) <= 0.04; } // up to 4% may differ: a hairline border or a stray dot
+        // How much of the picture under t is written or drawn on: 0 is empty, 1 is unknown or off the picture.
+        // Straight lines right across it (a sheet's grid, a panel's edge) are not counted.
+        double Clutter(Rect t, double k)
         {
-            if (under == null) return true;
+            if (!Pixels()) return 0;
             int x0 = (int)(t.X * k) + 1, y0 = (int)(t.Y * k) + 1, x1 = (int)(t.Right * k) - 1, y1 = (int)(t.Bottom * k) - 1;
-            if (x0 < 0 || y0 < 0 || x1 >= under.Width || y1 >= under.Height || x1 <= x0 || y1 <= y0) return false;
-            var first = under.GetPixel(x0, y0); int odd = 0, all = 0;
-            for (int y = y0; y <= y1; y += 2) for (int x = x0; x <= x1; x += 2)
-            {
-                var c = under.GetPixel(x, y); all++;
-                if (Math.Abs(c.R - first.R) + Math.Abs(c.G - first.G) + Math.Abs(c.B - first.B) > 36) odd++;
-            }
-            return odd * 25 <= all; // up to 4% may differ: a hairline border or a stray dot
+            if (x0 < 0 || y0 < 0 || x1 >= pw || y1 >= ph || x1 <= x0 || y1 <= y0) return 1;
+            int w = x1 - x0 + 1, h = y1 - y0 + 1;
+            // The background: of nine points, the one most like the others (a corner may sit on a line).
+            var pts = new int[9]; for (int i = 0; i < 9; i++) pts[i] = px[(y0 + (h - 1) * (i / 3) / 2) * pw + x0 + (w - 1) * (i % 3) / 2];
+            int back = pts[0], most = -1; foreach (int p in pts) { int same = pts.Count(q => !Differs(p, q)); if (same > most) { most = same; back = p; } }
+            var rows = new int[h]; var cols = new int[w]; int odd = 0;
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) if (Differs(px[(y0 + y) * pw + x0 + x], back)) { rows[y]++; cols[x]++; odd++; }
+            foreach (int r in rows) if (r * 10 > w * 9) odd -= r;
+            foreach (int c in cols) if (c * 10 > h * 9) odd -= c;
+            return Math.Max(0, odd) / (double)(w * h);
         }
+        const double Clear = 0.008; // a label may cover this much: a few specks, not a word
+        static bool Differs(int a, int b) { return Math.Abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.Abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.Abs((a & 255) - (b & 255)) > 36; }
         public bool Showing { get { return marks.Count > 0; } }
         public int Count { get { return marks.Count; } }
 
@@ -67,6 +86,14 @@ namespace Apex
             if (more == null || more.Count == 0) return;
             var scr = System.Windows.Forms.Screen.FromRectangle(more[0].Box).Bounds;
             if (!add || scr != screen) marks.Clear();
+            // Labels go where the screen is emptiest, so take its picture before anything is drawn (marks already up would be in it, so keep the one taken before them).
+            bool fresh = marks.Count == 0 || under == null || under.Width != scr.Width || under.Height != scr.Height;
+            if (fresh && !more.Any(m => m.Kind == "number"))
+            {
+                Under(null); within = Home;
+                try { var b = new System.Drawing.Bitmap(scr.Width, scr.Height); using (var g = System.Drawing.Graphics.FromImage(b)) g.CopyFromScreen(scr.Location, System.Drawing.Point.Empty, scr.Size); Under(b); }
+                catch { Under(null); }
+            }
             screen = scr; marks.AddRange(more);
             win.Show();
             if (h == IntPtr.Zero)
@@ -78,7 +105,7 @@ namespace Apex
             Native.SetWindowPos(h, new IntPtr(-1), scr.Left, scr.Top, scr.Width, scr.Height, 0x10);
             Draw(); timer.Stop(); timer.Interval = TimeSpan.FromMilliseconds(ms); timer.Start();
         }
-        public void Hide() { timer.Stop(); if (under != null) { under.Dispose(); under = null; } if (marks.Count == 0 && !win.IsVisible) return; marks.Clear(); canvas.Children.Clear(); win.Hide(); }
+        public void Hide() { timer.Stop(); Under(null); if (marks.Count == 0 && !win.IsVisible) return; marks.Clear(); canvas.Children.Clear(); win.Hide(); }
 
         double Scale() { var src = PresentationSource.FromVisual(win); return src != null ? src.CompositionTarget.TransformToDevice.M11 : 1; }
 
@@ -169,8 +196,43 @@ namespace Apex
             tries.Add(new Rect(around.Right + 6, cy, w, hh)); tries.Add(new Rect(around.X - w - 6, cy, w, hh));
             tries.Add(new Rect(around.X, around.Bottom + 4, w, hh)); tries.Add(new Rect(around.Right - w, around.Y - hh - 4, w, hh));
             Func<Rect, Rect> onScreen = r => new Rect(Math.Max(2, Math.Min(W - w - 2, r.X)), Math.Max(2, Math.Min(H - hh - 2, r.Y)), w, hh);
-            var pick = onScreen(tries[0]);
-            foreach (var r0 in tries) { var r = onScreen(r0); if (r != r0 && at == null) continue; if (!busy.Any(x => x != around && x != shaft && x.IntersectsWith(r)) && !around.IntersectsWith(r)) { pick = r; break; } }
+            // Further out, for when everything next to the mark is covered in buttons or text.
+            if (at == null) { tries.Add(new Rect(cx, around.Bottom + 4 + hh + 6, w, hh)); tries.Add(new Rect(cx, around.Y - 2 * hh - 10, w, hh)); tries.Add(new Rect(around.Right + 6, around.Bottom + 4, w, hh)); tries.Add(new Rect(around.X - w - 6, around.Y - hh - 4, w, hh)); }
+            // The first place that covers nothing marked and nothing on the screen; failing that, the one that covers least.
+            double k = Scale(); var pick = onScreen(tries[0]); double least = 2;
+            foreach (var r0 in tries)
+            {
+                var r = onScreen(r0); if (at == null && (r != r0 || !Inside(r, k))) continue;
+                if (busy.Any(x => x != around && x != shaft && x.IntersectsWith(r)) || around.IntersectsWith(r)) continue;
+                double c = Clutter(Rect.Inflate(r, 3, 3), k); if (c < least - 0.05) { least = c; pick = r; } // a later place must be clearly emptier to win
+                if (c <= Clear || at != null) break; // an arrow's label stays at its tail
+            }
+            // Everything beside the mark has something on it (a sheet full of figures, a ribbon): move to the nearest clear place
+            // within reach and join the label to its mark with a thin line. An empty grid counts as clear.
+            if (at == null && least > Clear && Pixels())
+            {
+                double best = 1e9; Rect found = Rect.Empty, zone = Rect.Inflate(around, 3, 3);
+                for (double dy = -230; dy <= 230; dy += hh / 2) for (double dx = -300; dx <= 300; dx += 20)
+                {
+                    var r = new Rect(cx + dx, cy + dy, w, hh); if (r.X < 2 || r.Y < 2 || r.Right > W - 2 || r.Bottom > H - 2 || zone.IntersectsWith(r)) continue;
+                    double gx = Math.Max(0, Math.Max(around.X - r.Right, r.X - around.Right)), gy = Math.Max(0, Math.Max(around.Y - r.Bottom, r.Y - around.Bottom)), d = Math.Sqrt(gx * gx + gy * gy);
+                    if (d >= best || d > 230 || !Inside(r, k) || busy.Any(x => x != around && x != shaft && x.IntersectsWith(Rect.Inflate(r, 3, 3)))) continue;
+                    if (Clutter(Rect.Inflate(r, 3, 3), k) <= Clear) { best = d; found = r; }
+                }
+                if (!found.IsEmpty) pick = found;
+            }
+            if (at == null) // away from its mark: a thin line joins them
+            {
+                {
+                    var from = new Point(Math.Max(pick.X + 6, Math.Min(pick.Right - 6, around.X + around.Width / 2)), Math.Max(pick.Y + 3, Math.Min(pick.Bottom - 3, around.Y + around.Height / 2)));
+                    var to = new Point(Math.Max(around.X, Math.Min(around.Right, from.X)), Math.Max(around.Y, Math.Min(around.Bottom, from.Y)));
+                    if ((to - from).Length > 10)
+                    {
+                        Put(new Line { X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Stroke = White, StrokeThickness = 4.5 }, 0, 0);
+                        Put(new Line { X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Stroke = Red, StrokeThickness = 2.2 }, 0, 0);
+                    }
+                }
+            }
             busy.Add(pick); Put(b, pick.X, pick.Y);
         }
         void Arrow(Point from, Point to)
