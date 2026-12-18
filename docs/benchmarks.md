@@ -61,6 +61,31 @@ A full rerun on the released code, after the real-app fixes (0.2.7) and the chan
 | 0.2.9 | **57/58 (98.3%)** | 2.9 s | 4.7 s | $1.45 | 232 | 10 |
 
 The one failure was click-shades (it picked a lavender square as a shade of blue). The pass count is within the usual ±2 between runs, so read it as "no worse". Raw results: `results-2026-12-18T13-41-23-261Z.json`.
+
+### 2026-12-18, later: suggestion fields, read-only fields, repeated clicks
+
+book-flight was the slowest task by far, and it turned out to fail about half the time. Four things were behind it. The open airport suggestion list covered the next field, so the click meant for that field landed on the list. The date field takes no typing, but nothing said so. Scrolling at a point scrolled the whole page instead of the results list. And the flight results below the fold weren't listed, because a page-size check made before Chrome had its page ready was remembered for the whole session.
+
+Now a type step can name the suggestion to choose (`pick`), fields that take no typing are marked `[read only]`, a scroll at a point goes to what is under it, a click can be repeated (`times`) even when the page redraws the control each time, and an inconclusive page-size check is asked again.
+
+| book-flight | Passed | Time | Rounds | Cost at API prices |
+|---|---|---|---|---|
+| 0.2.9 (four runs) | 2/4 | 28–46 s | 16–22 | $0.18–0.30 |
+| With these changes (eleven runs) | **11/11** | **7–12 s** | **5–8** | **$0.04–0.07** |
+
+A full run afterwards, as a check on everything else:
+
+| Run | Passed | Median per task | Mean per task | Cost at API prices | Rounds | Tasks that used the real mouse |
+|---|---|---|---|---|---|---|
+| 0.2.9 (above) | 57/58 | 2.9 s | 4.7 s | $1.45 | 232 | 10 |
+| With these changes | 55/58 (94.8%) | 3.0 s | **3.9 s** | **$1.38** | 232 | 8 |
+
+Failed this time: click-pie, search-engine and tic-tac-toe. Reruns right after passed search-engine 5 of 5 and click-pie 3 of 3, so those two were the usual run-to-run variation; tic-tac-toe ends in a draw about as often as not. Raw results: `results-2026-12-18T20-50-14-246Z.json`.
+
+Tried and left off: sending a picture with a result only when the AI has a use for it (`--fewpics`: the first result of a command, after x,y steps, after a failure, when nothing changed, when the list is thin, and every third result anyway). On 16 multi-step tasks, run twice each way, about a quarter of the pictures were left out. It cost $0.52 a run against $0.55, with the same mean time (5.4 s against 5.6 s) and 30 of 32 passed against 31 of 32. The two normal runs differed from each other by more than that, so there is nothing to gain here.
+
+Also measured: a command that ends in one round takes about 1.5 s, of which about 1.2 s is the model's reply. Checking what changed takes about 0.1 s, so there is nothing left to save in that check.
+
 ### Real apps
 
 `bench\realapps.ps1` runs nine tasks in Calculator, File Explorer (a folder of 45 test files) and Chrome on live sites (Wikipedia, a form on httpbin.org), and checks each result itself: the folder exists, the file has its new name, the right page is open. One run each way on 2026-12-17:
@@ -71,6 +96,15 @@ The one failure was click-shades (it picked a lavender square as a shade of blue
 | Now | 9/9 | 33.1 s | $0.21 |
 
 So on real apps the gain so far is cost, not time: File Explorer commands cost half as much ($0.027 against $0.056) and were a little quicker, while the two web tasks were slower in this run. One run each is too few to say more. Two things this found and fixed: Firefox doesn't say how long a page is, so there (and on Chrome pages over five screens) only what is on screen is listed; and a step can now name a link or button by its exact text (`name`) to reach it anywhere on a long page.
+
+A rerun on 2026-12-18 passed 9/9 again (37.3 s, $0.27), but showed something the pass mark had hidden. Asked for 37 times 48 in Calculator, the AI clicked the digit buttons by id and got the first try wrong: 38 × 48, 98 × 48, 91 × 48, and once the Close button. It then noticed and redid it. The released 0.2.9 did the same in 3 of 3 runs, so this was not new. The list it was given was right. The ids are numbers that sit right next to the digits (31 is "Seven", 32 is "Eight"), and it mixed them up. Now the AI types the sum as text ("37*48=") and Apex presses the keypad buttons by name:
+
+| "What is 37 times 48?" in Calculator | Right first time | Time |
+|---|---|---|
+| 0.2.9, and today's build before this fix (six runs) | 0/6 | 5.4–9.6 s |
+| With keypad typing (three runs) | **3/3** | **2.6–2.8 s** |
+
+Two other sums (decimals, chained steps) were also right first time, in 3.8 and 4.2 s, with the real mouse and keyboard left alone.
 
 Tried and left off: sending only the lines of the control list that changed after each batch (`--diffs`). On the 12 longest tasks, run twice each way, it cost 8% less ($0.68 against $0.74 per run) but passed 21 of 24 against 23 of 24. Too small a saving for a possible loss, so the whole list still goes each time.
 
