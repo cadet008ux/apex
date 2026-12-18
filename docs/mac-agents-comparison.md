@@ -126,7 +126,22 @@ Second round, same day:
 
 Benchmark numbers are in [benchmarks.md](benchmarks.md).
 
+Third round, 2026-12-17 (dev copy, no model calls):
+
+| # | Change | Where | Test result |
+|---|---|---|---|
+| 8 | Skills: `skills\<name>\SKILL.md` or `*.md` in the data folder. Names and one-liners go with the instructions; a `skill` tool returns the body on demand (Claude Code and API-key models). Apex won't write or open its own skills folder | `Skills.cs`, `ToolServer`, `Prompts`, tray > Skills | `--skilltest`: 2 of 4 files loaded (draft and README ignored), body returned, unknown name lists the real ones, skills paths blocked by the Never list |
+| 11b | Guide drawing: `point` takes `shape` (box, circle, arrow, highlight), `step` and `keep`, drawn on a click-through overlay that stays out of the AI's pictures | `Guide.cs`, `Desktop.Point` | `--guidetest`: four marks with step numbers and labels, none covering its target |
+| 11c | Set-of-marks, both ways. For the user: "show numbers", then "twelve" / "click 7" clicks with no AI. For the AI: `screenshot` with `marks:true` draws each listed control's id beside it | `App.NumberCommand/ShowNumbers`, `Desktop.Numbered/DrawIds` | `--guidetest`, `--markstest`: 19 controls numbered, "Click one." pressed Add one, "number 250" refused, spoken numbers parsed up to 99 |
+| 15 | Privacy cue and private mode: a "Goes to <provider>: …" line while a command is with the AI; private mode drops other windows' titles and never sends the whole screen | `App.SendsNote/UsePrivate`, `Desktop.Private`, `Vision.cs` | `--sendstest`: right line for each of the 4 vision settings with and without private mode; hidden again afterwards |
+| 3 | Multilingual speech choice: tray > Speech language > Any language downloads multilingual `small` q5 (SHA-256 pinned) and runs Whisper with `-l auto`; the AI is told to reply in the user's language | `SpeechSetup.InstallAny`, `Whisper.Start`, `App.UseSpeech` | Settings and menu only. **The model was not downloaded, so no transcription was tested** |
+
+`--handstest`, `--aimtest`, `--routinetest`, `--stucktest`, `--heldtest`, `--agentstest` and `--roomtest` still pass. #10 (Apex as an MCP server for other agents) was already built on 2026-12-16 (`Agents.cs`).
+
 Not done yet:
-- A multilingual Whisper model choice (#3). This needs a new model file to be downloaded.
-- #7 (fast router), the skills half of #8, #10 (Apex as an MCP server for other agents), #12 (neural voice), #13 (realtime voice) and #15 (privacy cue). On #12: Windows' newer natural voices aren't available to apps through the speech API, so a better voice means bundling one, such as Piper.
-- A live benchmark run through the AI. The tests above call no model, except one routine-test run where the AI took the command by mistake (since fixed).
+- #7, a fast router or decider. Instant commands, routines and numbers cover the cheapest cases, and escalation covers the hard ones; a Haiku pre-pass for the middle is still open.
+- #12, a neural voice. Windows' newer natural voices aren't available to apps through the speech API, so a better voice means bundling one, such as Piper.
+- #13, realtime voice, and a wake word or always-listening mode. Both need a microphone to build against.
+- The countdown half of #11a (the confirm prompt already outlines its target), and a documented headless CLI.
+- Quick commands and "show numbers" in languages other than English.
+- A live run through the AI of the skill tool, the new point shapes and marked screenshots. The tests above call no model.

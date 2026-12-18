@@ -29,6 +29,30 @@ Still failing at times: **choose-date** (the date picker needs to be used rather
 
 Likely reasons it's a little slower (not measured one by one): hovering before clicking a web menu item costs about 0.5 s. Each web field waits about 140 ms for focus and paces its keys at about 8 ms each. And every new conversation now carries the last five commands. Cost went down. Fewer retries is the likely reason.
 
+### 2026-12-17: finishing in one round
+
+Same setup. The AI can now put its closing sentence on the act call (`done`); if every step works and the screen changes, Apex ends the turn there instead of waiting for a second round that only says "done". Controls also keep their ids from list to list.
+
+| Run | Passed | Median per task | Mean per task | Cost at API prices |
+|---|---|---|---|---|
+| Before (the "After them" run above) | 54/58 | 4.2 s | 6.3 s | $1.70 |
+| With `done` and stable ids | **55/58 (94.8%)** | **2.5 s** | **4.4 s** | **$1.42** |
+
+41 of the 58 tasks ended in one round. Those cost about $0.008 each, against $0.016 before, and most took 1.2–2.5 s. The pass count is within the usual ±2 between runs (failed this time: choose-date, click-shape, tic-tac-toe), so read it as "no worse", not "better". Raw results: `results-2026-12-17T21-28-31-506Z.json`.
+
+### 2026-12-17, later: fewer rounds in long tasks
+
+Off-screen controls are listed and scrolled into view when used, a redrawn control is found again by name, typing that didn't land stops the batch, and a turn isn't ended early after a click by x,y or when a dialog has appeared.
+
+| Run | Passed | Median per task | Mean per task | Cost at API prices | Rounds |
+|---|---|---|---|---|---|
+| With `done` and stable ids (above) | 55/58 | 2.5 s | 4.4 s | $1.42 | 243 |
+| With these too | **56/58 (96.6%)** | 2.9 s | **3.9 s** | **$1.38** | **218** |
+
+The 17 tasks that took over 4 s before: mean 9.8 s to 6.7 s, $0.95 to $0.77, 121 rounds to 91, 14 passed to 16. book-flight went from about 30 s to 17 s. The one new failure in that run (login-user-popup, a pop-up the AI never got to see) led to the dialog rule; with it, 4 of 4 reruns passed, and a rerun of the 14 longest tasks passed 14 of 14. Raw results: `results-2026-12-17T22-08-16-704Z.json`. Reading a 10,000-control web page with off-screen controls included took 3.5 s, which is why long pages are left out.
+
+Tried and left off: sending only the lines of the control list that changed after each batch (`--diffs`). On the 12 longest tasks, run twice each way, it cost 8% less ($0.68 against $0.74 per run) but passed 21 of 24 against 23 of 24. Too small a saving for a possible loss, so the whole list still goes each time.
+
 ## Speech
 
 A WAV of a 4.3 s sentence was fed through the microphone checks at real-time speed (`--earlytest`):

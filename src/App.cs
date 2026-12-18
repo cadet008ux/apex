@@ -107,6 +107,8 @@ namespace Apex
         readonly AgentServer agents = new AgentServer(); volatile bool fromAgent;
         bool skipRoutines; readonly Routines routines = new Routines(); List<Dictionary<string, object>> lastRun; string lastRunSaid = "", lastRunApp = "", lastRunWhy, commandText = "";
         volatile bool paused; string escalatedFrom; int heardSpeech = -1;
+        readonly Skills skills = new Skills(); readonly Guide guide, numbers; readonly Dictionary<int, int> numberIds = new Dictionary<int, int>(); // the number shown on a control -> its id
+        string speechLang = "en"; bool toAi, useDiffs; readonly TextBlock sends;
         readonly History hist = new History(); int histPos = -1; System.Windows.Forms.NotifyIcon tray; bool hidden;
 
         static Brush B(string c) { var b = (Brush)new BrushConverter().ConvertFromString(c); b.Freeze(); return b; }
@@ -123,7 +125,7 @@ namespace Apex
   <Grid><Grid.ColumnDefinitions><ColumnDefinition Width='54'/><ColumnDefinition/></Grid.ColumnDefinitions>
    <Border x:Name='orb' Width='40' Height='40' CornerRadius='20' Background='#8E8E98' HorizontalAlignment='Left' VerticalAlignment='Top' Cursor='Hand' RenderTransformOrigin='0.5,0.5' ToolTip='Click to talk'><Border.RenderTransform><ScaleTransform/></Border.RenderTransform>
     <Path Data='M6,0 A3,3 0 0 1 9,3 L9,8 A3,3 0 0 1 3,8 L3,3 A3,3 0 0 1 6,0 M0,8 A6,6 0 0 0 12,8 M6,14 L6,18' Stroke='#0B0B0D' StrokeThickness='1.8' StrokeStartLineCap='Round' StrokeEndLineCap='Round' HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
-   <StackPanel Grid.Column='1' VerticalAlignment='Center' Margin='0,0,10,0'><TextBlock x:Name='status' Foreground='#F4F4F6' FontFamily='Segoe UI Variable Display, Segoe UI' FontSize='16' FontWeight='Bold' TextTrimming='CharacterEllipsis'/><TextBlock x:Name='detail' Foreground='#B8B8C0' FontSize='12.5' TextWrapping='Wrap' MaxHeight='68' TextTrimming='CharacterEllipsis' Margin='0,2,0,0'/></StackPanel>
+   <StackPanel Grid.Column='1' VerticalAlignment='Center' Margin='0,0,10,0'><TextBlock x:Name='status' Foreground='#F4F4F6' FontFamily='Segoe UI Variable Display, Segoe UI' FontSize='16' FontWeight='Bold' TextTrimming='CharacterEllipsis'/><TextBlock x:Name='detail' Foreground='#B8B8C0' FontSize='12.5' TextWrapping='Wrap' MaxHeight='68' TextTrimming='CharacterEllipsis' Margin='0,2,0,0'/><TextBlock x:Name='sends' Visibility='Collapsed' Foreground='#6E6E78' FontSize='11.5' TextWrapping='Wrap' Margin='0,4,0,0' ToolTip='What leaves this PC with this command, and where it goes. Vision and Private mode (tray menu) change it.'/></StackPanel>
   </Grid>
   <Border x:Name='askBox' Visibility='Collapsed' Background='#3A1418' CornerRadius='10' Padding='12,10' Margin='0,12,0,0'><StackPanel><TextBlock x:Name='askText' Foreground='#F4F4F6' FontSize='13.5' TextWrapping='Wrap'/><StackPanel Orientation='Horizontal' Margin='0,9,0,0'><Button x:Name='yes' Background='#E5232F' Foreground='#FFFFFF' FontWeight='SemiBold'>Yes, do it</Button><Button x:Name='no' Margin='7,0,0,0'>No</Button><TextBlock x:Name='askHint' Text='or hold Right Ctrl and say yes or no' Foreground='#B8B8C0' FontSize='12' VerticalAlignment='Center' Margin='12,0,0,0'/></StackPanel></StackPanel></Border>
   <Grid Margin='0,12,0,0'><TextBox x:Name='input' Background='#141417' Foreground='#F4F4F6' CaretBrush='#E5232F' BorderBrush='#2A2A30' FontSize='13.5' Padding='6,7'/><TextBlock x:Name='hint' Text='Or type a command and press Enter' Foreground='#6E6E78' FontSize='13.5' Margin='12,0,0,0' VerticalAlignment='Center' IsHitTestVisible='False'/></Grid>
@@ -143,7 +145,10 @@ namespace Apex
             quick.IsApp = pc.HasApp; quick.IsWindow = pc.HasWindow;
             routines.Off = testing; routines.Load();
             lessons.Off = testing; lessons.Load(); tools.Lessons = lessons; tools.AppName = delegate { return Native.ProcName(pc.Target()); }; Timing.Off = testing && !args.Contains("--keeptimings");
-            tools.Stuck = Escalate;
+            tools.Stuck = Escalate; sends = F<TextBlock>("sends");
+            skills.Off = testing; skills.Load(); tools.Skills = skills;
+            guide = new Guide(); numbers = new Guide();
+            pc.Draw = delegate(GuideMark m, bool keep) { Ui(delegate { ringTimer.Stop(); ring.Hide(); bool more = keep && guide.Showing; guide.Show(new List<GuideMark> { m }, keep, more ? 20000 : 10000); }); };
             LoadSettings(); Labels(); ShowUsage(); brain.UsageChanged = delegate { Ui(ShowUsage); };
 
             ringText = new TextBlock { Foreground = White, FontSize = 14, FontWeight = FontWeights.SemiBold };
@@ -154,6 +159,7 @@ namespace Apex
             ringTimer.Tick += delegate { HideRing(); };
 
             // The bar never takes focus from the app being worked on, and is invisible to Claude's screenshots.
+            Guide.Capturable = args.Contains("--showmarks");
             // --recordable keeps the bar visible to screen recorders, for demo videos (Claude's screenshots then include it too).
             Win.SourceInitialized += delegate { winH = new WindowInteropHelper(Win).Handle; ExStyle(winH, 0x08000000, true); if (!args.Contains("--recordable")) Native.SetWindowDisplayAffinity(winH, 0x11); };
             Win.Loaded += delegate
@@ -436,7 +442,7 @@ namespace Apex
             if (stricter && working) Stop("Permissions changed"); // steps already under way were planned under looser rules
         }
         static string SettingsFile { get { return Path.Combine(Log.Dir, "settings.json"); } }
-        void SaveSettings() { if (testing) return; try { File.WriteAllText(SettingsFile, Json.Text(Json.D("model", escalatedFrom ?? brain.Model, "mode", pc.Mode.ToString(), "quiet", quiet, "vision", sight.ToString(), "talkKey", talkId, "hands", Hands, "streaming", tools.Streaming, "agents", agents.On, "speechDeclined", speechDeclined))); } catch (Exception e) { Log.Write("settings: " + e.Message); } }
+        void SaveSettings() { if (testing) return; try { File.WriteAllText(SettingsFile, Json.Text(Json.D("model", escalatedFrom ?? brain.Model, "mode", pc.Mode.ToString(), "quiet", quiet, "vision", sight.ToString(), "talkKey", talkId, "hands", Hands, "streaming", tools.Streaming, "agents", agents.On, "speechDeclined", speechDeclined, "private", pc.Private, "speech", speechLang))); } catch (Exception e) { Log.Write("settings: " + e.Message); } }
         void LoadSettings()
         {
             if (testing || !File.Exists(SettingsFile)) return;
@@ -445,6 +451,7 @@ namespace Apex
                 var d = Json.Parse(File.ReadAllText(SettingsFile)); string m = Json.Str(d, "model"), p = Json.Str(d, "mode"); quiet = Json.Bool(d, "quiet"); speechDeclined = Json.Bool(d, "speechDeclined");
                 if (Models.Any(c => c.Id == m) || keys.Get(m) != null) brain.Choose(m);
                 if (Json.Bool(d, "agents")) UseAgents(true);
+                pc.Private = Json.Bool(d, "private"); if (Json.Str(d, "speech") == "any" && SpeechSetup.AnyModel() != null) speechLang = "any"; // the model file was removed: English
                 string hd = Json.Str(d, "hands"); pc.OwnHands = hd != "shared" && hd != "full"; fullControl = hd == "full"; tools.Streaming = Json.Str(d, "streaming") != "False" && Json.Str(d, "streaming") != "false";
                 string tk = Json.Str(d, "talkKey"); if (TalkKeys.Any(x => (string)x[0] == tk)) UseTalkKey(tk);
                 string v = Json.Str(d, "vision"); if (Sights.Any(c => c.Id == v)) { sight = (Sight)Enum.Parse(typeof(Sight), v); if (sight == Sight.Live) watch.Start(); }
@@ -504,6 +511,7 @@ namespace Apex
         void Set(string s, string d, Brush c)
         {
             status.Text = s; if (d != null) detail.Text = d; orb.Background = c;
+            sends.Visibility = working && toAi ? Visibility.Visible : Visibility.Collapsed;
             if (tray != null) { tray.Text = Desktop.Clip("Apex: " + s, 62); tray.Icon = TrayIcon(c == Clay ? "#E5232F" : c == Sage ? "#3DD68C" : c == Amber ? "#FF8A3D" : "#8E8E98"); }
         }
         void Ready() { Set("Ready", "Hold " + talkName + " while you talk, or tap it and pause when you're done. Esc twice stops.", Dim); }
@@ -515,7 +523,8 @@ namespace Apex
             var track = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
             track.Tick += delegate
             {
-                IntPtr f = Native.GetForegroundWindow(); if (f != IntPtr.Zero && f != winH && Native.ProcName(f) != Native.Me) pc.LastApp = f;
+                IntPtr f = Native.GetForegroundWindow(); if (f != IntPtr.Zero && f != winH && Native.ProcName(f) != Native.Me && !Shell.Contains(Native.Class(f))) pc.LastApp = f; // the taskbar isn't "the app you were in"
+                if (numbers.Showing && (numbersFront && f != IntPtr.Zero && f != numbersWin && f != winH && Native.ProcName(f) != Native.Me || NumbersMoved())) numbers.Hide(); // they'd point at the wrong things
                 if ((aside || roomHidden) && (working || pc.Acting || asking)) asideUntil = DateTime.UtcNow.AddSeconds(3);
                 else if ((aside || roomHidden) && DateTime.UtcNow > asideUntil) PutBack();
             };
@@ -533,7 +542,7 @@ namespace Apex
                 string speechAt = SpeechSetup.Find();
                 if (speechAt != null)
                 {
-                    try { ears.Start(speechAt); earsReady = ears.WaitReady(30000); if (!earsReady) err = err ?? "Speech didn't start. You can still type."; }
+                    try { ears.Start(speechAt, speechLang == "any" ? SpeechSetup.AnyModel() : null); earsReady = ears.WaitReady(30000); if (!earsReady) err = err ?? "Speech didn't start. You can still type."; }
                     catch (Exception e) { err = err ?? e.Message; }
                 }
                 Log.Write("ready speech=" + (speechAt == null ? "not set up" : earsReady.ToString()) + " err=" + err);
@@ -584,11 +593,12 @@ namespace Apex
                         Thread.Sleep(50); var c = Json.Parse(File.ReadAllText(cf)) as Dictionary<string, object>; File.Delete(cf);
                         string say = Json.Str(c, "say"); if (say == "quit") break;
                         string title = Json.Str(c, "window"); pc.Pinned = Native.AppWindows().FirstOrDefault(h => Native.Title(h).Contains(title));
-                        Win.Dispatcher.Invoke((Action)NewConversation); Thread.Sleep(3000);
+                        if (Json.Int(c, "keep", 0) == 0) { Win.Dispatcher.Invoke((Action)NewConversation); Thread.Sleep(3000); } // keep:1 carries on in the same conversation, with numbers and marks left up
                         double cost0 = brain.Use.Total; brain.Use.LastTokens = 0; int inj0 = Native.Injected, bor0 = pc.BorrowCount;
                         var sw = Stopwatch.StartNew(); bool timedOut = false; int cap = Json.Int(c, "limit", 180000);
                         try { File.WriteAllText(Path.Combine(dir, "started"), DateTime.UtcNow.ToString("o")); } catch { }
-                        Log.Write("TEST say: " + say); working = true; Ui(delegate { Heard(say); });
+                        bool inst = Json.Int(c, "instant", 0) == 1; // instant:1 lets the no-AI paths (numbers, routines, quick commands) take it, as when it is spoken
+                        Log.Write("TEST say: " + say); working = !inst; Ui(delegate { Heard(say); }); if (inst) Thread.Sleep(1500);
                         while (working) { if (sw.ElapsedMilliseconds > cap && !timedOut) { timedOut = true; Ui(delegate { Stop("Stopped"); }); } Thread.Sleep(50); }
                         long ms = sw.ElapsedMilliseconds; Thread.Sleep(300);
                         File.WriteAllText(Path.Combine(dir, "done.json"), Json.Text(Json.D("ms", ms, "reply", lastSaid, "timedOut", timedOut, "cost", brain.Use.Total - cost0, "tokens", brain.Use.LastTokens,
@@ -861,6 +871,87 @@ namespace Apex
                     Win.Dispatcher.Invoke((Action)delegate { lock (earlyLock) early = null; earlyTalk++; mic.StartFake(audio, true); talking = true; talkStart = DateTime.UtcNow; });
                     var sw = Stopwatch.StartNew(); while ((talking || sw.ElapsedMilliseconds < 500) && sw.ElapsedMilliseconds < 40000) Thread.Sleep(50); Thread.Sleep(9000); EarOnly = false;
                 }
+                else if (a[i] == "--skills") { i++; skills.Root = v; skills.Off = false; skills.Load(); } // read skills from this folder
+                else if (a[i] == "--skilltest") // what the AI is told about the skills, what the skill tool returns, and that Apex won't write its own
+                {
+                    var good = tools.Call("skill", Json.D("name", v)) as Dictionary<string, object>; var bad = tools.Call("skill", Json.D("name", "no such skill")) as Dictionary<string, object>; i++;
+                    Log.Write("TEST skills count=" + skills.Count + "\nNOTE:" + brain.More() + "\nTOOL: " + Desktop.Clip(Json.Text(good), 400) + "\nUNKNOWN: " + Json.Text(bad) +
+                              "\nnever writes its own: " + Desktop.IsNever(@"notepad C:\Users\me\AppData\Local\Apex\skills\x\SKILL.md") + " " + Desktop.IsNever(@"C:\Users\me\AppData\Local\Apex-dev\skills") + ", other folders allowed: " + !Desktop.IsNever(@"C:\Users\me\Documents\skills\notes.md"));
+                }
+                else if (a[i] == "--guidetest") // draws each kind of mark on the "Apex hands test" window, then numbers its controls and clicks one by number
+                {
+                    i++; string dir = v; pc.Claim(); pc.Live = true; pc.Snapshot(); IntPtr form = pc.Target(); Native.RECT fr; Native.GetWindowRect(form, out fr);
+                    var area = System.Drawing.Rectangle.FromLTRB(fr.L - 140, fr.T - 60, fr.R + 140, fr.B + 80); var log = new System.Text.StringBuilder();
+                    Func<string, string, int, bool, string> pt = delegate(string name, string shape, int step, bool keep) { return Json.Text(tools.Call("point", Json.D("id", pc.FindId(name), "label", name, "shape", shape, "step", step, "keep", keep))); };
+                    log.AppendLine(pt("Add one", "box", 1, false)); log.AppendLine(pt("Night mode", "circle", 2, true)); log.AppendLine(pt("Your name", "arrow", 3, true)); log.AppendLine(pt("Cherry", "highlight", 0, true));
+                    Thread.Sleep(400); Win.Dispatcher.Invoke((Action)delegate { log.AppendLine("marks on screen: " + guide.Count); guide.Snap(Path.Combine(dir, "guide.png"), area); });
+                    Win.Dispatcher.Invoke((Action)delegate { Heard("show numbers"); }); Thread.Sleep(1500);
+                    int want = 0; Win.Dispatcher.Invoke((Action)delegate
+                    {
+                        log.AppendLine("numbers shown: " + numbers.Count + " | guide cleared: " + !guide.Showing + " | bar: " + status.Text + " | " + detail.Text); numbers.Snap(Path.Combine(dir, "numbers.png"), area);
+                        want = numberIds.FirstOrDefault(k => pc.NameOf(k.Value) == "Add one").Key;
+                    });
+                    string before = string.Join(" ", pc.Snapshot().Split('\n').Where(l => l.Contains("Count")).ToArray()).Trim();
+                    Win.Dispatcher.Invoke((Action)delegate { Heard("number 250"); log.AppendLine("unknown number: " + status.Text); });
+                    Thread.Sleep(200); while (working) Thread.Sleep(50);
+                    Win.Dispatcher.Invoke((Action)delegate { numbers.Hide(); Heard("show numbers"); }); Thread.Sleep(1500);
+                    string words = want < 20 ? Units[want] : want.ToString();
+                    Win.Dispatcher.Invoke((Action)delegate { want = numberIds.FirstOrDefault(k => pc.NameOf(k.Value) == "Add one").Key; words = want < 20 ? Units[want] : want.ToString(); Heard("Click " + words + "."); });
+                    Thread.Sleep(300); while (working) Thread.Sleep(50); Thread.Sleep(300);
+                    string after = string.Join(" ", pc.Snapshot().Split('\n').Where(l => l.Contains("Count")).ToArray()).Trim();
+                    Win.Dispatcher.Invoke((Action)delegate { log.AppendLine("said \"Click " + words + ".\" -> " + status.Text + " | " + detail.Text + " | numbers hidden: " + !numbers.Showing); });
+                    log.AppendLine("before: " + before + "\nafter: " + after);
+                    log.AppendLine("spoken: " + string.Join(", ", new[] { "7", "twelve", "forty two", "ninety", "twenty-one", "hello", "one hundred" }.Select(x => x + "=" + Spoken(x)).ToArray()));
+                    Log.Write("TEST guide\n" + log);
+                }
+                else if (a[i] == "--markstest") // a screenshot of the working window with each listed control's id drawn on it
+                {
+                    i++; pc.Claim(); pc.Live = true; pc.Snapshot(); var r = tools.Call("screenshot", Json.D("marks", true)) as Dictionary<string, object>;
+                    var parts = Json.Get(r, "content") as object[]; File.WriteAllBytes(v, Convert.FromBase64String(Json.Str(parts[0] as Dictionary<string, object>, "data")));
+                    Log.Write("TEST marks: " + Json.Str(parts[1] as Dictionary<string, object>, "text"));
+                }
+                else if (a[i] == "--deltatest") // act results on the "Apex hands test" window: only what changed, ids kept, the whole list again after three in a row; and done ending the turn
+                {
+                    pc.Claim(); pc.Live = true; pc.Diffs = true; string first = pc.Snapshot(); pc.Told(first); int add = pc.FindId("Add one"), night = pc.FindId("Night mode"); var sb = new System.Text.StringBuilder();
+                    Func<string, string> screen = delegate(string r) { int c = r.IndexOf("SCREEN NOW"); return c < 0 ? r : r.Substring(r.IndexOf('\n', c) + 1).Trim(); };
+                    Func<string, string> run = delegate(string j) { return screen(pc.Run((System.Collections.IList)Json.Get(Json.Parse("{\"s\":[" + j + "]}"), "s"))); };
+                    sb.AppendLine("list: " + first.Split('\n').Length + " lines, " + first.Length + " chars");
+                    string r1 = run("{\"do\":\"click\",\"id\":" + add + "}"); sb.AppendLine("after a click (" + r1.Length + " chars):\n" + r1);
+                    string r2 = run("{\"do\":\"click\",\"id\":" + night + "}"); sb.AppendLine("after a tick (" + r2.Length + " chars):\n" + r2);
+                    sb.AppendLine("same ids afterwards: " + (pc.FindId("Add one") == add && pc.FindId("Night mode") == night));
+                    string r3 = run("{\"do\":\"wait\",\"ms\":100}"); sb.AppendLine("nothing changed: " + r3.Contains("NOTHING CHANGED"));
+                    string r4 = run("{\"do\":\"click\",\"id\":" + add + "}"); sb.AppendLine("fourth in a row is the whole list: " + (!r4.Contains("ONLY WHAT CHANGED") && r4.Contains("Night mode")));
+                    pc.Diffs = false; string r5 = run("{\"do\":\"click\",\"id\":" + add + "}"); sb.AppendLine("off: whole list: " + !r5.Contains("ONLY WHAT CHANGED")); pc.Diffs = true;
+                    // done: ends the turn only when every step worked and something changed
+                    string ended = null; var was = tools.EndTurn; tools.EndTurn = delegate(string s) { ended = s; return true; };
+                    Func<string, string> act = delegate(string j) { ended = null; var res = tools.Call("act", Json.Parse(j)) as Dictionary<string, object>; return (ended != null ? "ENDED \"" + ended + "\"" : "went back to the AI") + " | " + Desktop.Clip(Json.Str((Json.Get(res, "content") as object[])[0] as Dictionary<string, object>, "text").Split('\n')[0], 70); };
+                    sb.AppendLine("done, worked: " + act("{\"steps\":[{\"do\":\"click\",\"id\":" + add + "}],\"done\":\"Added one.\"}"));
+                    sb.AppendLine("done, changed nothing: " + act("{\"steps\":[{\"do\":\"wait\",\"ms\":50}],\"done\":\"Waited.\"}"));
+                    sb.AppendLine("done, a step failed: " + act("{\"steps\":[{\"do\":\"click\",\"id\":99999}],\"done\":\"Clicked.\"}"));
+                    sb.AppendLine("no done: " + act("{\"steps\":[{\"do\":\"click\",\"id\":" + add + "}]}"));
+                    tools.FastDone = false; sb.AppendLine("done, switched off: " + act("{\"steps\":[{\"do\":\"click\",\"id\":" + add + "}],\"done\":\"Added one.\"}")); tools.FastDone = true; tools.EndTurn = was;
+                    Log.Write("TEST delta\n" + sb);
+                }
+                else if (a[i] == "--nofast") tools.FastDone = false;   // A/B: the model always gets the result back
+                else if (a[i] == "--diffs") useDiffs = true;            // A/B: act results give only what changed when little did
+                else if (a[i] == "--freshids") pc.StableIds = false;   // A/B: every list numbered afresh
+                else if (a[i] == "--nofar") pc.ListFar = false;        // A/B: only controls on screen are listed
+                else if (a[i] == "--private") Win.Dispatcher.Invoke((Action)delegate { pc.Private = true; });
+                else if (a[i] == "--sendstest") // the "Goes to" line for each vision setting, with and without private mode
+                {
+                    var sb = new System.Text.StringBuilder();
+                    Win.Dispatcher.Invoke((Action)delegate
+                    {
+                        foreach (bool pv in new[] { false, true }) foreach (var s in Sights) { pc.Private = pv; sight = (Sight)Enum.Parse(typeof(Sight), s.Id); sb.AppendLine((pv ? "private " : "") + s.Id + ": " + SendsNote()); }
+                        pc.Private = false; sight = Sight.Steps; working = true; toAi = true; sends.Text = SendsNote(); Set("Working", "“Make the title bold.”", Clay);
+                        sb.AppendLine("shown while with the AI: " + (sends.Visibility == Visibility.Visible)); working = false; Set("Done", "", Dim); sb.AppendLine("hidden afterwards: " + (sends.Visibility != Visibility.Visible));
+                        pc.Private = true; sb.AppendLine("private list: " + pc.Snapshot().Split('\n')[1].Trim());
+                        string nt; var pic = pc.View(out nt); var scr = System.Windows.Forms.Screen.PrimaryScreen.Bounds; // the working window isn't in front here: it must still be the only thing pictured
+                        sb.AppendLine("private picture: " + (pic == null ? "none" : nt) + " (screen is " + scr.Width + "x" + scr.Height + ")"); pc.Private = false;
+                    });
+                    Log.Write("TEST sends\n" + sb);
+                }
+                else if (a[i] == "--speechtest") Log.Write("TEST speech language=" + speechLang + " anyModel=" + (SpeechSetup.AnyModel() ?? "not downloaded (" + SpeechSetup.AnySizeText + ")") + " running any=" + ears.AnyLanguage + " ready=" + earsReady);
                 else if (a[i] == "--quit") Ui(delegate { Win.Close(); });
                 else if (a[i] == "--speechsetup") { SetUpSpeech(); Log.Write("TEST speech ready=" + earsReady + " at " + SpeechSetup.Find()); }
                 else if (a[i] == "--updatecheck") Log.Write("TEST update: " + updater.Check());
@@ -882,7 +973,7 @@ namespace Apex
             if (!earsReady) { Set("Speech isn't ready", settingUp ? "It's still downloading. Type your command for now." : SpeechSetup.Find() == null ? "Set it up from the tray menu (Set up speech), or type your command." : "Type your command instead.", Amber); return; }
             lock (earlyLock) early = null; earlyTalk++;
             try { mic.Start(handsFree); } catch (Exception e) { Set("No microphone", e.Message + " Ctrl+Alt+Space opens the text box from anywhere.", Amber); return; }
-            talking = true; talkStart = DateTime.UtcNow; pc.Hold = true; HideRing(); Set("Listening", working ? "Paused while you talk." : "", Sage);
+            talking = true; talkStart = DateTime.UtcNow; pc.Hold = true; ringTimer.Stop(); ring.Hide(); guide.Hide(); /* the numbers stay: the next thing said may be one of them */ Set("Listening", working ? "Paused while you talk." : "", Sage);
         }
         byte[] CloseMic() { talking = false; var b = mic.Stop(); orbScale.ScaleX = orbScale.ScaleY = 1; return b; }
         void Resume(string idleTitle, string idleDetail)
@@ -939,6 +1030,7 @@ namespace Apex
             paused = false;
             if (Regex.IsMatch(t, @"^\W*(take|have|you (can )?(have|take)) (full |the |my )*(control|mouse)( of (the|my) (mouse|computer|pc))?( (and|&) keyboard)?\W*$", RegexOptions.IgnoreCase)) { UseHands("full"); return; }
             if (Regex.IsMatch(t, @"^\W*(give me (back )?(the|my) (mouse|control)( back)?|i('ll| will) (take|have) the mouse|work in the background|use your own (cursor|mouse))\W*$", RegexOptions.IgnoreCase)) { UseHands("own"); return; }
+            if (!working && !asking && NumberCommand(t, speech)) return;
             if (!working && !asking && !skipRoutines && RoutineCommand(t, speech)) return;
             if (!working && !asking)
             {
@@ -948,6 +1040,7 @@ namespace Apex
             if (Regex.IsMatch(t, @"^\W*(new (conversation|chat)|start (over|fresh|a new (conversation|chat))|clear (the )?(conversation|chat)|forget (that|everything))\W*$", RegexOptions.IgnoreCase)) { NewConversation(); return; }
             if (working) hist.Finish(false, "Interrupted by the next command"); hist.Add(t, brain.Model); ClosePick();
             bool mid = brain.Busy; sendPending = true; Halt(); pc.Hold = false; working = true; lastSaid = ""; lastActivity = DateTime.UtcNow; graceUntil = DateTime.UtcNow.AddMilliseconds(900);
+            guide.Hide(); numbers.Hide(); toAi = true; sends.Text = SendsNote();
             Set("Working", "“" + t + "”", Clay); int mine = pc.Epoch; Timing.Begin("ai", brain.Model, speech);
             string agentNote = fromAgent ? "(This request came from another AI agent the user connected to Apex, not typed by the user. Follow the permission mode as usual.)\n" : "";
             string earlier; lock (quickDone) { earlier = quickDone.Count == 0 ? "" : "(Since your last reply the user ran these quick commands without you: " + string.Join("; ", quickDone.ToArray()) + ".)\n"; quickDone.Clear(); }
@@ -957,7 +1050,7 @@ namespace Apex
                 {
                     lock (sending)
                     {
-                        brain.Interrupt(); tools.NewCommand(); pc.Claim(); pc.StartRecording(); commandText = t; string snap = pc.Snapshot(); var pics = Pictures(false); if (pc.Epoch != mine) return;
+                        brain.Interrupt(); tools.NewCommand(); pc.Claim(); pc.StartRecording(); commandText = t; pc.Diffs = !brain.UsesApi && useDiffs; string snap = pc.Snapshot(); pc.Told(snap); var pics = Pictures(false); if (pc.Epoch != mine) return;
                         var learned = lessons.For(Native.ProcName(pc.Target())); var prefs = lessons.For(Lessons.Any);
                         string prefNote = prefs.Count == 0 ? "" : "PREFERENCES the user asked you to remember:\n- " + string.Join("\n- ", prefs.ToArray()) + "\n";
                         string earlierNote = ""; if (freshTalk) { freshTalk = false; earlierNote = Earlier(t); }
@@ -991,7 +1084,7 @@ namespace Apex
         // An instant command: no AI, straight to the steps. The AI hears about it with the next command.
         void RunInstant(string t, List<object> steps, string what, int speech)
         {
-            hist.Add(t, "instant"); ClosePick(); HideRing(); working = true; lastActivity = DateTime.UtcNow; Halt(); pc.Live = true; int mine = pc.Epoch;
+            hist.Add(t, "instant"); ClosePick(); HideRing(); toAi = false; working = true; lastActivity = DateTime.UtcNow; Halt(); pc.Live = true; int mine = pc.Epoch;
             Set("Working", what, Clay); Timing.Begin("instant", "", speech);
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -1031,8 +1124,126 @@ namespace Apex
         }
         string AgentSetup() { return "claude mcp add --transport http apex " + AgentServer.Url + " --header \"Authorization: Bearer " + AgentServer.Token() + "\""; }
 
-        // ---------- routines ----------
+        // ---------- numbers on controls ----------
+        // "show numbers" puts a number on every button, field, link and list item of the window; saying a number clicks it.
+        // No AI: the numbers come from the same list of controls the AI would get.
         const RegexOptions RI = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        static readonly Regex ShowNums = new Regex(@"^\W*(?:(?:show|display|give|turn on)(?: me)?(?: the)? numbers|number (?:everything|(?:the |this )?(?:buttons|controls|screen|window|page)))\W*$", RI);
+        static readonly Regex HideNums = new Regex(@"^\W*(?:(?:hide|clear|remove|turn off|close)(?: the)? numbers|numbers off|no numbers)\W*$", RI);
+        static readonly Regex PickNum = new Regex(@"^\W*(?:(?<v>click|press|tap|pick|choose|select|open|hit|double[- ]?click|right[- ]?click)(?: on)? )?(?:number )?(?<n>\d{1,3}|[a-z]+(?:[- ][a-z]+)?)\W*$", RI);
+        static readonly string[] Units = { "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen" };
+        static readonly string[] Tens = { "", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety" };
+        // "12", "twelve", "forty two" -> the number; -1 when it isn't one.
+        static int Spoken(string s)
+        {
+            int n; s = s.Trim().ToLowerInvariant(); if (int.TryParse(s, out n)) return n;
+            var w = s.Split(new[] { ' ', '-' }, StringSplitOptions.RemoveEmptyEntries); if (w.Length == 0 || w.Length > 2) return -1;
+            int u = Array.IndexOf(Units, w[0]), t = Array.IndexOf(Tens, w[0]);
+            if (w.Length == 1) return u >= 0 ? u : t >= 2 ? t * 10 : -1;
+            int u2 = Array.IndexOf(Units, w[1]); return t >= 2 && u2 >= 1 && u2 <= 9 ? t * 10 + u2 : -1;
+        }
+        static readonly HashSet<string> Shell = new HashSet<string> { "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland", "XamlExplorerHostIslandWindow" };
+        // What speech recognition writes when a number is said by itself. Only used while numbers are on screen.
+        static readonly Dictionary<string, int> SoundsLike = new Dictionary<string, int> { { "won", 1 }, { "to", 2 }, { "too", 2 }, { "tree", 3 }, { "for", 4 }, { "fore", 4 }, { "sex", 6 }, { "ate", 8 }, { "tan", 10 } };
+        IntPtr numbersWin; Native.RECT numbersAt; bool numbersFront; // the window the numbers are on, where it was, and whether it was the one in front
+        bool NumbersMoved() { Native.RECT r; return !Native.GetWindowRect(numbersWin, out r) || r.L != numbersAt.L || r.T != numbersAt.T || r.R != numbersAt.R || r.B != numbersAt.B; }
+        bool NumberCommand(string t, int speech)
+        {
+            if (ShowNums.IsMatch(t)) { ShowNumbers(); return true; }
+            if (!numbers.Showing) return false;
+            if (HideNums.IsMatch(t)) { numbers.Hide(); Ready(); return true; }
+            var m = PickNum.Match(t); int n = m.Success ? Spoken(m.Groups["n"].Value) : -1;
+            if (n < 0 && m.Success && !SoundsLike.TryGetValue(m.Groups["n"].Value.ToLowerInvariant(), out n)) n = -1;
+            if (n < 0) return false;
+            int id; if (!numberIds.TryGetValue(n, out id)) { Set("No number " + n, "Say one of the numbers on screen, or “hide numbers”.", Amber); return true; }
+            string v = m.Groups["v"].Value.ToLowerInvariant(), how = v.StartsWith("double") ? "doubleclick" : v.StartsWith("right") ? "rightclick" : "click";
+            string name = pc.NameOf(id);
+            RunInstant(t, new List<object> { Json.D("do", how, "id", id) }, (how == "click" ? "Clicked " : how == "doubleclick" ? "Double-clicked " : "Right-clicked ") + n + (name.Length > 0 ? ", " + Desktop.Clip(name, 50) : ""), speech);
+            return true;
+        }
+        void ShowNumbers()
+        {
+            ClosePick(); HideRing(); Set("Numbering", "", Clay);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                List<KeyValuePair<int, System.Drawing.Rectangle>> l; string err = null;
+                IntPtr w = IntPtr.Zero; Native.RECT at = new Native.RECT();
+                try { pc.Claim(); pc.Snapshot(); l = pc.Numbered(); w = pc.Target(); Native.GetWindowRect(w, out at); } catch (Exception e) { l = new List<KeyValuePair<int, System.Drawing.Rectangle>>(); err = e.Message; Log.Write("numbers: " + e.Message); }
+                Ui(delegate
+                {
+                    numberIds.Clear(); var marks = new List<GuideMark>(); int n = 1;
+                    foreach (var kv in l) { numberIds[n] = kv.Key; marks.Add(new GuideMark { Box = kv.Value, Kind = "number", Step = n }); n++; }
+                    Log.Write("numbers: " + marks.Count + " shown");
+                    if (marks.Count == 0) { Set("Nothing to number", err ?? "This window doesn't list its buttons. Say what you want instead.", Amber); return; }
+                    numbersWin = w; numbersAt = at; numbersFront = Native.GetForegroundWindow() == w; numbers.Show(marks, false, 45000);
+                    Set("Numbers", "Say a number to click it (“12”, or “double click 12”), or “hide numbers”.", Dim);
+                });
+            });
+        }
+
+        // ---------- what leaves this PC ----------
+        // Shown in the bar while a command is with the AI: where it goes and what goes with it.
+        string SendsNote()
+        {
+            string who = "Anthropic";
+            if (brain.UsesApi)
+            {
+                var ep = keys.Get(brain.Model); Uri u;
+                who = ep == null ? "your model's provider" : ep.Provider != Providers.Custom ? ep.Provider : Uri.TryCreate(ep.BaseUrl, UriKind.Absolute, out u) ? (u.IsLoopback ? "your own server on this PC" : u.Host) : "your own server";
+            }
+            string what = sight == Sight.Off ? "this window's text" : sight == Sight.Live && !pc.Private ? "this window's text and a live view of your screen" : sight == Sight.Live ? "this window's text and a live view of it" : "this window's text and pictures of it";
+            return "Goes to " + who + ": " + what + (pc.Private ? ". Private mode: nothing about your other windows." : ", and the titles of your open windows.");
+        }
+        void UsePrivate(bool on)
+        {
+            pc.Private = on; SaveSettings(); Log.Write("private mode " + on);
+            if (sight == Sight.Live) { watch.Stop(); watch.Start(); } // frames kept from before the change are dropped
+            Set(on ? "Private mode" : "Private mode off", on ? "The AI is told about, and shown, only the window you're working in. It can't see what else is open." : "The AI also gets the titles of your open windows, so it can switch between them.", Dim);
+        }
+
+        // ---------- speech language ----------
+        // "en": the English model, the fastest. "any": a model that understands about a hundred languages (a one-time download).
+        void UseSpeech(string lang)
+        {
+            if (lang == speechLang && (lang == "en" || ears.AnyLanguage)) return;
+            if (SpeechSetup.Find() == null) { Set("Set up speech first", "Tray icon > Set up speech. Then pick the language again.", Amber); return; }
+            if (settingUp) return; settingUp = true; ShowBar();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    string model = null;
+                    if (lang == "any")
+                    {
+                        model = SpeechSetup.AnyModel();
+                        if (model == null)
+                        {
+                            bool yes; try { yes = AskUser("Download the speech model for other languages (" + SpeechSetup.AnySizeText + ", and your voice still stays on this PC)"); } catch (OperationCanceledException) { return; }
+                            if (!yes) { Ui(delegate { Ready(); }); return; }
+                            int last = -1;
+                            model = SpeechSetup.InstallAny(delegate(double f) { int pct = (int)(f * 100); if (pct == last) return; last = pct; Ui(delegate { if (!working && !asking && !talking) Set("Setting up speech", "Downloading… " + pct + "% of " + SpeechSetup.AnySizeText, Dim); }); }, delegate { return closing; });
+                        }
+                    }
+                    Ui(delegate { if (!working && !asking) Set("Setting up speech", "Starting speech recognition…", Dim); });
+                    earsReady = false; ears.Start(SpeechSetup.Find(), model); earsReady = ears.WaitReady(30000);
+                    if (earsReady) { speechLang = lang; SaveSettings(); }
+                    else if (model != null) { ears.Start(SpeechSetup.Find(), null); earsReady = ears.WaitReady(30000); Log.Write("speech language: back to English, ready=" + earsReady); } // don't leave speech dead
+                    Log.Write("speech language " + lang + " ready=" + earsReady);
+                    Ui(delegate
+                    {
+                        if (working || asking) return;
+                        if (earsReady) Set("Speech is ready", lang == "any" ? "Talk in any language. Quick commands like “scroll down” still need English; everything else goes to the AI." : "Speech is set to English.", Sage);
+                        else Set("Needs attention", "Speech didn't start. Restart Apex to try again.", Amber);
+                        if (earsReady && speechLang != lang) Set("Still English", "The other-languages model didn't start, so speech stays in English.", Amber);
+                    });
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception e) { Log.Write("speech language: " + e); Ui(delegate { Set("Needs attention", "Couldn't change the speech language: " + e.Message, Amber); }); }
+                finally { settingUp = false; }
+            });
+        }
+
+        // ---------- routines ----------
         static readonly Regex SaveAs = new Regex(@"^\W*(?:(?:save|keep|store) (?:that|this|it|the last (?:one|command)) as (?:an? )?(?:(?:routine|shortcut)(?: (?:called|named))? )?|(?:save|make|turn) (?:that|this|it|the last (?:one|command)) (?:into )?(?:an? )?(?:routine|shortcut)(?: (?:called|named))? )[""“']?(?<n>.+?)[""”']?\W*$", RI);
         static readonly Regex RunAs = new Regex(@"^\W*(?:(?:run|do|start|play)(?: (?:the|my))?(?: (?:routine|shortcut))? )?[""“']?(?<n>.+?)[""”']?(?: (?:routine|shortcut))?\W*$", RI);
         static readonly Regex ForgetAs = new Regex(@"^\W*(?:delete|forget|remove)(?: the| my)? (?:routine|shortcut)(?: (?:called|named))? [""“']?(?<n>.+?)[""”']?\W*$", RI);
@@ -1064,7 +1275,7 @@ namespace Apex
         // A saved routine: its steps run again with no AI. If one can't be done, the AI takes over from where it stopped.
         void RunRoutine(string t, Routines.Entry r, int speech)
         {
-            hist.Add(t, "routine"); ClosePick(); HideRing(); working = true; lastActivity = DateTime.UtcNow; Halt(); pc.Live = true; int mine = pc.Epoch;
+            hist.Add(t, "routine"); ClosePick(); HideRing(); toAi = false; working = true; lastActivity = DateTime.UtcNow; Halt(); pc.Live = true; int mine = pc.Epoch;
             Set("Working", "Routine “" + r.Name + "”", Clay); Timing.Begin("routine", "", speech);
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -1128,14 +1339,23 @@ namespace Apex
         {
             if (working || asking || talking || freshTalk || brain.Busy || (DateTime.UtcNow - lastActivity).TotalMinutes < 10) return;
             freshTalk = true; Log.Write("new conversation after ten quiet minutes");
-            ThreadPool.QueueUserWorkItem(delegate { try { brain.NewConversation(); } catch (Exception e) { Log.Write("new conversation: " + e.Message); } });
+            ThreadPool.QueueUserWorkItem(delegate { try { skills.Load(); brain.NewConversation(); } catch (Exception e) { Log.Write("new conversation: " + e.Message); } });
         }
         void NewConversation()
         {
             freshTalk = true;
             if (working) Stop("Stopped"); ClosePick(); HideRing(); lastSaid = ""; Log.Write("new conversation");
             Set("New conversation", "Earlier commands are forgotten. Say what to do.", Dim);
-            ThreadPool.QueueUserWorkItem(delegate { try { brain.NewConversation(); } catch (Exception e) { Log.Write("new conversation: " + e.Message); } });
+            ThreadPool.QueueUserWorkItem(delegate { try { skills.Load(); brain.NewConversation(); } catch (Exception e) { Log.Write("new conversation: " + e.Message); } });
+        }
+
+        // Skills are read again, and the AI starts a fresh conversation so its instructions list them.
+        void ReloadSkills()
+        {
+            if (working || asking) { ShowBar(); Set("Busy", "Reload skills once this command is done.", Dim); return; }
+            skills.Load(); freshTalk = true; ShowBar(); int n = skills.Count;
+            Set(n == 0 ? "No skills found" : n + (n == 1 ? " skill" : " skills") + " loaded", n == 0 ? "Tray icon > Skills > Open the skills folder shows how to write one." : string.Join(", ", skills.All().Select(e => e.Name).ToArray()), Dim);
+            ThreadPool.QueueUserWorkItem(delegate { try { brain.NewConversation(); } catch (Exception e) { Log.Write("reload skills: " + e.Message); } });
         }
 
         // ---------- history ----------
@@ -1239,6 +1459,28 @@ namespace Apex
             ag.DropDownItems.Add(new System.Windows.Forms.ToolStripMenuItem("Let other AI agents give Apex tasks", null, delegate { UseAgents(!agents.On); SaveSettings(); }) { Checked = agents.On });
             ag.DropDownItems.Add(new System.Windows.Forms.ToolStripMenuItem("Copy the Claude Code setup command", null, delegate { try { System.Windows.Clipboard.SetText(AgentSetup()); Set("Copied", "Paste it into a terminal to connect Claude Code to Apex. It holds Apex's secret token: don't share it.", Dim); ShowBar(); } catch (Exception e) { Set("Couldn't copy", e.Message, Amber); } }) { Enabled = agents.On });
             m.Items.Add(ag);
+            var sk = new System.Windows.Forms.ToolStripMenuItem("Skills");
+            foreach (var e in skills.All()) sk.DropDownItems.Add(new System.Windows.Forms.ToolStripMenuItem(Desktop.Clip(e.Name, 50)) { ToolTipText = e.About, Enabled = false });
+            if (skills.Count == 0) sk.DropDownItems.Add(new System.Windows.Forms.ToolStripMenuItem("None yet. A skill tells the AI how you want a kind of task done.") { Enabled = false });
+            sk.DropDownItems.Add(new System.Windows.Forms.ToolStripSeparator());
+            sk.DropDownItems.Add("Open the skills folder", null, delegate { try { Process.Start("explorer.exe", "\"" + Skills.Open() + "\""); } catch (Exception e) { Set("Couldn't open it", e.Message, Amber); } });
+            sk.DropDownItems.Add("Reload skills", null, delegate { ReloadSkills(); });
+            m.Items.Add(sk);
+            m.Items.Add(new System.Windows.Forms.ToolStripMenuItem("Private mode (the AI sees only the window you're in)", null, delegate { UsePrivate(!pc.Private); }) { Checked = pc.Private });
+            m.Items.Add("Show numbers on this window", null, delegate
+            {
+                // The menu left the taskbar in front: go back to the app the user was in first.
+                ShowBar(); if (working || asking) return; IntPtr app = pc.LastApp;
+                if (Native.IsWindow(app)) Native.Focus(app);
+                var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) }; t.Tick += delegate { t.Stop(); if (!working && !asking) ShowNumbers(); }; t.Start();
+            });
+            if (SpeechSetup.Find() != null)
+            {
+                var sl = new System.Windows.Forms.ToolStripMenuItem("Speech language");
+                sl.DropDownItems.Add(new System.Windows.Forms.ToolStripMenuItem("English (fastest)", null, delegate { UseSpeech("en"); }) { Checked = speechLang == "en" });
+                sl.DropDownItems.Add(new System.Windows.Forms.ToolStripMenuItem("Any language" + (SpeechSetup.AnyModel() == null ? " (" + SpeechSetup.AnySizeText + " download)" : ""), null, delegate { UseSpeech("any"); }) { Checked = speechLang == "any" });
+                m.Items.Add(sl);
+            }
             m.Items.Add(new System.Windows.Forms.ToolStripMenuItem("Forget saved lessons (" + lessons.Count + ")", null, delegate { lessons.Clear(); }) { Enabled = lessons.Count > 0 });
             m.Items.Add("Open Apex's data folder", null, delegate { Process.Start("explorer.exe", "\"" + Log.Dir + "\""); });
             if (SpeechSetup.Find() == null) m.Items.Add(new System.Windows.Forms.ToolStripMenuItem(settingUp ? "Setting up speech…" : "Set up speech (" + SpeechSetup.Size + " download)", null, delegate { ShowBar(); ThreadPool.QueueUserWorkItem(delegate { SetUpSpeech(); }); }) { Enabled = !settingUp });
@@ -1331,7 +1573,7 @@ namespace Apex
             {
                 string root = SpeechSetup.Install(delegate(double f) { int pct = (int)(f * 100); if (pct == last) return; last = pct; Ui(delegate { if (!working && !asking && !talking) Set("Setting up speech", "Downloading… " + pct + "% of " + SpeechSetup.Size, Dim); }); }, delegate { return closing; });
                 Ui(delegate { if (!working && !asking) Set("Setting up speech", "Starting speech recognition…", Dim); });
-                ears.Start(root); earsReady = ears.WaitReady(30000);
+                ears.Start(root, speechLang == "any" ? SpeechSetup.AnyModel() : null); earsReady = ears.WaitReady(30000);
                 Log.Write("speech setup: started=" + earsReady);
                 Ui(delegate { if (working || asking) return; if (earsReady) { Set("Speech is ready", "Hold " + talkName + " and talk.", Sage); } else Set("Needs attention", "Speech downloaded but didn't start. Restart Apex to try again.", Amber); });
             }
@@ -1442,7 +1684,7 @@ namespace Apex
         }
 
         // ---------- on-screen outline ----------
-        void HideRing() { ringTimer.Stop(); ring.Hide(); }
+        void HideRing() { ringTimer.Stop(); ring.Hide(); guide.Hide(); numbers.Hide(); }
         void Mark(int x, int y, int w, int h, string label, bool keep)
         {
             Ui(delegate

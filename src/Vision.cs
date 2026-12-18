@@ -36,7 +36,7 @@ namespace Apex
         void Tick(int mine)
         {
             double k; Point at;
-            using (var b = pc.Grab(MaxSide, out k, out at))
+            using (var b = pc.Grab(MaxSide, out k, out at, pc.Private)) // private mode: only the window the AI works in
             {
                 if (b == null) return; // an off-limits window is in front: nothing is kept
                 var thumb = Thumb(b);
