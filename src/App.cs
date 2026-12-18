@@ -55,7 +55,7 @@ namespace Apex
     static class Program
     {
         public static bool JustUpdated; // started by an update, in place of the old version
-        public const string Version = "0.2.8"; // bump for each release; the release workflow checks the git tag matches
+        public const string Version = "0.2.9"; // bump for each release; the release workflow checks the git tag matches
         public static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
         [STAThread]
         static void Main(string[] args)
@@ -148,7 +148,7 @@ namespace Apex
             tools.Stuck = Escalate; sends = F<TextBlock>("sends");
             skills.Off = testing; skills.Load(); tools.Skills = skills;
             guide = new Guide(); numbers = new Guide();
-            pc.Draw = delegate(GuideMark m, bool keep) { Ui(delegate { ringTimer.Stop(); ring.Hide(); bool more = keep && guide.Showing; guide.Show(new List<GuideMark> { m }, keep, more ? 20000 : 10000); }); };
+            pc.Draw = delegate(GuideMark m, bool keep) { var home = System.Drawing.Rectangle.Empty; try { Native.RECT hr; if (Native.GetWindowRect(pc.Target(), out hr)) home = System.Drawing.Rectangle.FromLTRB(hr.L, hr.T, hr.R, hr.B); } catch { } Ui(delegate { ringTimer.Stop(); ring.Hide(); bool more = keep && guide.Showing; guide.Home = home; guide.Show(new List<GuideMark> { m }, keep, more ? 20000 : 10000); }); };
             LoadSettings(); Labels(); ShowUsage(); brain.UsageChanged = delegate { Ui(ShowUsage); };
 
             ringText = new TextBlock { Foreground = White, FontSize = 14, FontWeight = FontWeights.SemiBold };
@@ -1175,15 +1175,24 @@ namespace Apex
                     if (l.Count > 0) // what is on the screen now, so each number can go where nothing is written
                     {
                         var scr = System.Windows.Forms.Screen.FromRectangle(l[0].Value).Bounds; pic = new System.Drawing.Bitmap(scr.Width, scr.Height);
-                        try { using (var g = System.Drawing.Graphics.FromImage(pic)) g.CopyFromScreen(scr.Location, System.Drawing.Point.Empty, scr.Size); } catch { pic.Dispose(); pic = null; }
+                        try
+                        {
+                            using (var g = System.Drawing.Graphics.FromImage(pic))
+                            {
+                                if (Native.GetForegroundWindow() == w) g.CopyFromScreen(scr.Location, System.Drawing.Point.Empty, scr.Size);
+                                else // behind another window: the screen shows that one, so use the window's own picture
+                                {
+                                    System.Drawing.Point o; using (var shot = pc.WindowShot(w, out o)) { if (shot == null) throw new Exception("no picture"); g.DrawImage(shot, o.X - scr.Left, o.Y - scr.Top, shot.Width, shot.Height); }
+                                }
+                            }
+                        } catch { pic.Dispose(); pic = null; }
                     }
                 } catch (Exception e) { l = new List<KeyValuePair<int, System.Drawing.Rectangle>>(); err = e.Message; Log.Write("numbers: " + e.Message); }
                 Ui(delegate
                 {
                     numberIds.Clear(); var marks = new List<GuideMark>(); int n = 1;
                     foreach (var kv in l) { numberIds[n] = kv.Key; marks.Add(new GuideMark { Box = kv.Value, Kind = "number", Step = n }); n++; }
-                    bool inFront = Native.GetForegroundWindow() == w; if (!inFront && pic != null) { pic.Dispose(); pic = null; } // the picture shows whatever is in front
-                    Log.Write("numbers: " + marks.Count + " shown" + (pic != null ? ", placed by the picture" : ""));
+                                        Log.Write("numbers: " + marks.Count + " shown" + (pic != null ? ", placed by the picture" : ""));
                     if (marks.Count == 0 && pic != null) { pic.Dispose(); pic = null; }
                     if (marks.Count == 0) { Set("Nothing to number", err ?? "This window doesn't list its buttons. Say what you want instead.", Amber); return; }
                     numbersWin = w; numbersAt = at; numbersFront = Native.GetForegroundWindow() == w; numbers.Show(marks, false, 45000, pic, System.Drawing.Rectangle.FromLTRB(at.L, at.T, at.R, at.B));

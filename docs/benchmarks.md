@@ -51,6 +51,16 @@ Off-screen controls are listed and scrolled into view when used, a redrawn contr
 
 The 17 tasks that took over 4 s before: mean 9.8 s to 6.7 s, $0.95 to $0.77, 121 rounds to 91, 14 passed to 16. book-flight went from about 30 s to 17 s. The one new failure in that run (login-user-popup, a pop-up the AI never got to see) led to the dialog rule; with it, 4 of 4 reruns passed, and a rerun of the 14 longest tasks passed 14 of 14. Raw results: `results-2026-12-17T22-08-16-704Z.json`. Reading a 10,000-control web page with off-screen controls included took 3.5 s, which is why long pages are left out.
 
+### 2026-12-18: rerun on 0.2.9
+
+A full rerun on the released code, after the real-app fixes (0.2.7) and the changes to how numbers and labels are drawn (0.2.8, 0.2.9). None of those were aimed at these tasks; the run is a check that nothing got worse.
+
+| Run | Passed | Median per task | Mean per task | Cost at API prices | Rounds | Tasks that used the real mouse |
+|---|---|---|---|---|---|---|
+| Fewer rounds in long tasks (above) | 56/58 | 2.9 s | 3.9 s | $1.38 | 218 | |
+| 0.2.9 | **57/58 (98.3%)** | 2.9 s | 4.7 s | $1.45 | 232 | 10 |
+
+The one failure was click-shades (it picked a lavender square as a shade of blue). The pass count is within the usual ±2 between runs, so read it as "no worse". Raw results: `results-2026-12-18T13-41-23-261Z.json`.
 ### Real apps
 
 `bench\realapps.ps1` runs nine tasks in Calculator, File Explorer (a folder of 45 test files) and Chrome on live sites (Wikipedia, a form on httpbin.org), and checks each result itself: the folder exists, the file has its new name, the right page is open. One run each way on 2026-12-17:
