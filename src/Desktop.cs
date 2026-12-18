@@ -907,8 +907,11 @@ namespace Apex
                     if (b.Width < 6 || b.Height < 6) continue;
                     // Popups and menus sit outside the window's own box; everything else must be inside it.
                     if (!area.IsEmpty && !area.IntersectsWith(b) && !popups) continue;
-                    l.Add(new KeyValuePair<int, Rectangle>(kv.Key, b)); if (l.Count >= max) break;
+                    l.Add(new KeyValuePair<int, Rectangle>(kv.Key, b));
                 }
+                // A row that wraps a link or button (a web page's list of links) would give the same thing two numbers: keep what is inside it.
+                var rows = new HashSet<string> { "listitem", "dataitem", "treeitem", "headeritem" };
+                l = l.Where(o => !(rows.Contains(items[o.Key].Role) && l.Any(i => i.Key != o.Key && o.Value.Contains(i.Value) && (items[i.Key].Role == "hyperlink" || items[i.Key].Role == "button")))).Take(max).ToList();
             }
             return l;
         }
