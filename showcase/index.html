@@ -243,8 +243,8 @@
 
 <section id="watch"><div class="wrap">
   <div class="eyebrow">Watch it work</div>
-  <h2>Everyday jobs, in the apps you already use.</h2>
-  <p class="lede">One command each, recorded straight off the screen at real speed, from a quick sum to a full sales dashboard with formulas, conditional formatting and a chart. The clock starts the moment the command is given.</p>
+  <h2>Real jobs, in the apps you already use.</h2>
+  <p class="lede">One command each, recorded straight off the screen at real speed: research carried from a web page into Excel and on to a slide, a how-to drawn on the screen, a full sales dashboard with formulas and a chart. The clock starts the moment the command is given.</p>
   <div class="apps">
     <div class="appnav" id="appnav"></div>
     <div class="screen">
@@ -374,6 +374,9 @@
     <div class="card"><h3>You set the leash</h3><p>Pick how much it can do without asking, from look-only to fully Unrestricted. Esc twice stops it at any setting.</p><img src="img/mode.png" alt="The permissions picker: Look only, Ask every time, Ask if risky, Auto, Unrestricted."></div>
   </div>
   <div class="mini">
+    <div class="card"><h3>Shows you how</h3><p>Ask where something is or how to do it, and Apex draws numbered circles and arrows on your screen instead of doing it for you.</p></div>
+    <div class="card"><h3>Say the number</h3><p>"Show numbers" tags every button and link in the window. Say "twelve" and it's clicked, with no AI and no wait.</p></div>
+    <div class="card"><h3>Teach it once</h3><p>Say "save that as morning report", and next time "morning report" replays the steps in under a second, with no AI and no cost.</p></div>
     <div class="card"><h3>Full control, when you want it</h3><p>Hand it your real mouse and keyboard and it drives like a person, in any app. Say "take full control", and "give me back the mouse" when you're done. Esc twice still stops it.</p></div>
     <div class="card"><h3>Gets itself unstuck</h3><p>If its steps stop changing anything, Apex tells it to try another way and passes the rest of the job to a stronger model. What it learns about an app, it remembers for next time.</p></div>
     <div class="card"><h3>Pause, correct, carry on</h3><p>Say "wait" and it freezes mid-task; "go on" picks it back up. Talk over it at any point and your new words replace the old plan.</p></div>
@@ -412,7 +415,7 @@ $('numbers').innerHTML = [
 ].map(([b, s]) => `<div class="num"><b>${b}</b><span>${s}</span></div>`).join('');
 
 // ---------- real apps ----------
-const C = window.CLIPS, names = { 'excel-sales-dashboard': 'Excel: sales dashboard', 'excel-mortgage': 'Excel: mortgage', word: 'Word', excel: 'Excel: budget', powerpoint: 'PowerPoint', explorer: 'File Explorer', calculator: 'Calculator', '2048': '2048 in Chrome' };
+const C = window.CLIPS, names = { crossapp: 'Chrome, Excel, PowerPoint', guide: 'Show me how', 'excel-sales-dashboard': 'Excel: sales dashboard', 'excel-mortgage': 'Excel: mortgage', word: 'Word', excel: 'Excel: budget', powerpoint: 'PowerPoint', explorer: 'File Explorer', calculator: 'Calculator', '2048': '2048 in Chrome' };
 const vid = $('vid'); let ac = 0;
 $('appnav').innerHTML = C.map((c, i) => `<button class="app" data-i="${i}"><img src="video/web/${c.id}.jpg" alt=""><span><b>${names[c.id]}</b><small>${(c.ms / 1000).toFixed(1)} s · ${c.turns} AI turns</small></span><div class="prog"></div></button>`).join('');
 document.querySelectorAll('.app').forEach(b => b.onclick = () => playApp(+b.dataset.i));

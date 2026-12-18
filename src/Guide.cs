@@ -23,6 +23,7 @@ namespace Apex
         readonly List<GuideMark> marks = new List<GuideMark>(); System.Drawing.Rectangle screen;
         static readonly Brush Red = Frozen("#E5232F"), Ink = Frozen("#F20B0B0D"), White = Frozen("#FFFFFF"), Wash = Frozen("#47E5232F");
         static Brush Frozen(string c) { var b = (Brush)new BrushConverter().ConvertFromString(c); b.Freeze(); return b; }
+        public static bool Capturable; // --showmarks: screen recorders (and the AI's screenshots) see the marks, for demo videos
         public bool Showing { get { return marks.Count > 0; } }
         public int Count { get { return marks.Count; } }
 
@@ -44,7 +45,7 @@ namespace Apex
             {
                 h = new WindowInteropHelper(win).Handle; int s = Native.GetWindowLong(h, -20);
                 Native.SetWindowLong(h, -20, s | 0x08000000 | 0x20 | 0x80); // no focus, clicks pass through, not in alt+tab
-                Native.SetWindowDisplayAffinity(h, 0x11);
+                if (!Capturable) Native.SetWindowDisplayAffinity(h, 0x11);
             }
             Native.SetWindowPos(h, new IntPtr(-1), scr.Left, scr.Top, scr.Width, scr.Height, 0x10);
             Draw(); timer.Stop(); timer.Interval = TimeSpan.FromMilliseconds(ms); timer.Start();

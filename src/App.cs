@@ -159,6 +159,7 @@ namespace Apex
             ringTimer.Tick += delegate { HideRing(); };
 
             // The bar never takes focus from the app being worked on, and is invisible to Claude's screenshots.
+            Guide.Capturable = args.Contains("--showmarks");
             // --recordable keeps the bar visible to screen recorders, for demo videos (Claude's screenshots then include it too).
             Win.SourceInitialized += delegate { winH = new WindowInteropHelper(Win).Handle; ExStyle(winH, 0x08000000, true); if (!args.Contains("--recordable")) Native.SetWindowDisplayAffinity(winH, 0x11); };
             Win.Loaded += delegate
@@ -592,11 +593,12 @@ namespace Apex
                         Thread.Sleep(50); var c = Json.Parse(File.ReadAllText(cf)) as Dictionary<string, object>; File.Delete(cf);
                         string say = Json.Str(c, "say"); if (say == "quit") break;
                         string title = Json.Str(c, "window"); pc.Pinned = Native.AppWindows().FirstOrDefault(h => Native.Title(h).Contains(title));
-                        Win.Dispatcher.Invoke((Action)NewConversation); Thread.Sleep(3000);
+                        if (Json.Int(c, "keep", 0) == 0) { Win.Dispatcher.Invoke((Action)NewConversation); Thread.Sleep(3000); } // keep:1 carries on in the same conversation, with numbers and marks left up
                         double cost0 = brain.Use.Total; brain.Use.LastTokens = 0; int inj0 = Native.Injected, bor0 = pc.BorrowCount;
                         var sw = Stopwatch.StartNew(); bool timedOut = false; int cap = Json.Int(c, "limit", 180000);
                         try { File.WriteAllText(Path.Combine(dir, "started"), DateTime.UtcNow.ToString("o")); } catch { }
-                        Log.Write("TEST say: " + say); working = true; Ui(delegate { Heard(say); });
+                        bool inst = Json.Int(c, "instant", 0) == 1; // instant:1 lets the no-AI paths (numbers, routines, quick commands) take it, as when it is spoken
+                        Log.Write("TEST say: " + say); working = !inst; Ui(delegate { Heard(say); }); if (inst) Thread.Sleep(1500);
                         while (working) { if (sw.ElapsedMilliseconds > cap && !timedOut) { timedOut = true; Ui(delegate { Stop("Stopped"); }); } Thread.Sleep(50); }
                         long ms = sw.ElapsedMilliseconds; Thread.Sleep(300);
                         File.WriteAllText(Path.Combine(dir, "done.json"), Json.Text(Json.D("ms", ms, "reply", lastSaid, "timedOut", timedOut, "cost", brain.Use.Total - cost0, "tokens", brain.Use.LastTokens,

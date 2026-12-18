@@ -46,6 +46,12 @@ Excel, Word, PowerPoint, File Explorer, your browser, anything with buttons.
 
 <table>
 <tr>
+<td colspan="2" align="center"><img src="docs/media/crossapp.gif" width="720" alt="Apex reading a Wikipedia table in Chrome, building a table and bar chart in Excel, then putting the chart on a PowerPoint slide"><br><sub><b>Three apps, one command.</b> <i>"From the Wikipedia page open in Chrome, take the eight tallest buildings with their city and height. Put them in Excel as a table with a bar chart, then put that chart on the slide in PowerPoint under a title."</i> · 57 s, sped up 4×</sub></td>
+</tr>
+<tr>
+<td colspan="2" align="center"><img src="docs/media/guide.gif" width="720" alt="Apex drawing four numbered steps on top of Excel to show how to make a column chart"><br><sub><b>Or have it show you.</b> <i>"Show me how to turn this table into a column chart."</i> Apex opens the menus and draws the steps on your screen instead of doing it for you. · 10 s, real speed</sub></td>
+</tr>
+<tr>
 <td colspan="2" align="center"><img src="docs/media/excel-sales-dashboard.gif" width="720" alt="Apex building a sales dashboard with formulas, conditional formatting and a chart in Excel"><br><sub><i>"Build a sales dashboard: a year of monthly sales for coffee, tea and pastries, totals and shares as formulas, dollars, each product's best month highlighted, and a column chart titled 2026 Monthly Sales."</i> · 2 min 40 s, sped up 11×</sub></td>
 </tr>
 <tr>
