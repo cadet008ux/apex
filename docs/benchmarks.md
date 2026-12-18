@@ -51,6 +51,17 @@ Off-screen controls are listed and scrolled into view when used, a redrawn contr
 
 The 17 tasks that took over 4 s before: mean 9.8 s to 6.7 s, $0.95 to $0.77, 121 rounds to 91, 14 passed to 16. book-flight went from about 30 s to 17 s. The one new failure in that run (login-user-popup, a pop-up the AI never got to see) led to the dialog rule; with it, 4 of 4 reruns passed, and a rerun of the 14 longest tasks passed 14 of 14. Raw results: `results-2026-12-17T22-08-16-704Z.json`. Reading a 10,000-control web page with off-screen controls included took 3.5 s, which is why long pages are left out.
 
+### Real apps
+
+`bench\realapps.ps1` runs nine tasks in Calculator, File Explorer (a folder of 45 test files) and Chrome on live sites (Wikipedia, a form on httpbin.org), and checks each result itself: the folder exists, the file has its new name, the right page is open. One run each way on 2026-12-17:
+
+| Run | Passed | Time in all | Cost at API prices |
+|---|---|---|---|
+| Old behaviour (`--nofast --nofar --freshids`) | 9/9 | 32.3 s | $0.30 |
+| Now | 9/9 | 33.1 s | $0.21 |
+
+So on real apps the gain so far is cost, not time: File Explorer commands cost half as much ($0.027 against $0.056) and were a little quicker, while the two web tasks were slower in this run. One run each is too few to say more. Two things this found and fixed: Firefox doesn't say how long a page is, so there (and on Chrome pages over five screens) only what is on screen is listed; and a step can now name a link or button by its exact text (`name`) to reach it anywhere on a long page.
+
 Tried and left off: sending only the lines of the control list that changed after each batch (`--diffs`). On the 12 longest tasks, run twice each way, it cost 8% less ($0.68 against $0.74 per run) but passed 21 of 24 against 23 of 24. Too small a saving for a possible loss, so the whole list still goes each time.
 
 ## Speech
