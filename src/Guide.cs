@@ -24,6 +24,34 @@ namespace Apex
         static readonly Brush Red = Frozen("#E5232F"), Ink = Frozen("#F20B0B0D"), White = Frozen("#FFFFFF"), Wash = Frozen("#47E5232F");
         static Brush Frozen(string c) { var b = (Brush)new BrushConverter().ConvertFromString(c); b.Freeze(); return b; }
         public static bool Capturable; // --showmarks: screen recorders (and the AI's screenshots) see the marks, for demo videos
+        // For numbers: a picture of the screen taken before they are drawn, and the window they belong to (screen pixels).
+        // A number goes beside its control only where the picture is blank, so it never covers the words next to a link,
+        // and never outside the window.
+        System.Drawing.Bitmap under; System.Drawing.Rectangle within;
+        public void Show(List<GuideMark> more, bool add, int ms, System.Drawing.Bitmap picture, System.Drawing.Rectangle window)
+        {
+            if (under != null) under.Dispose(); under = picture; within = window; Show(more, add, ms);
+        }
+        bool Inside(Rect t, double k)
+        {
+            if (within.IsEmpty) return true;
+            double x = screen.Left + t.X * k, y = screen.Top + t.Y * k;
+            return x >= within.Left - 1 && y >= within.Top - 1 && x + t.Width * k <= within.Right + 1 && y + t.Height * k <= within.Bottom + 1;
+        }
+        // Nearly one flat colour: nothing is written or drawn there.
+        bool Blank(Rect t, double k)
+        {
+            if (under == null) return true;
+            int x0 = (int)(t.X * k) + 1, y0 = (int)(t.Y * k) + 1, x1 = (int)(t.Right * k) - 1, y1 = (int)(t.Bottom * k) - 1;
+            if (x0 < 0 || y0 < 0 || x1 >= under.Width || y1 >= under.Height || x1 <= x0 || y1 <= y0) return false;
+            var first = under.GetPixel(x0, y0); int odd = 0, all = 0;
+            for (int y = y0; y <= y1; y += 2) for (int x = x0; x <= x1; x += 2)
+            {
+                var c = under.GetPixel(x, y); all++;
+                if (Math.Abs(c.R - first.R) + Math.Abs(c.G - first.G) + Math.Abs(c.B - first.B) > 36) odd++;
+            }
+            return odd * 25 <= all; // up to 4% may differ: a hairline border or a stray dot
+        }
         public bool Showing { get { return marks.Count > 0; } }
         public int Count { get { return marks.Count; } }
 
@@ -50,7 +78,7 @@ namespace Apex
             Native.SetWindowPos(h, new IntPtr(-1), scr.Left, scr.Top, scr.Width, scr.Height, 0x10);
             Draw(); timer.Stop(); timer.Interval = TimeSpan.FromMilliseconds(ms); timer.Start();
         }
-        public void Hide() { timer.Stop(); if (marks.Count == 0 && !win.IsVisible) return; marks.Clear(); canvas.Children.Clear(); win.Hide(); }
+        public void Hide() { timer.Stop(); if (under != null) { under.Dispose(); under = null; } if (marks.Count == 0 && !win.IsVisible) return; marks.Clear(); canvas.Children.Clear(); win.Hide(); }
 
         double Scale() { var src = PresentationSource.FromVisual(win); return src != null ? src.CompositionTarget.TransformToDevice.M11 : 1; }
 
@@ -69,7 +97,9 @@ namespace Apex
                 double midY = r.Height < 44 ? r.Y + (r.Height - bh) / 2 : r.Y;
                 var tries = new[] { new Rect(r.X - bw - 1, midY, bw, bh), new Rect(r.X, r.Y - bh - 1, bw, bh), new Rect(r.Right + 1, midY, bw, bh), new Rect(r.X, r.Y, bw, bh) };
                 var at = tries[3];
-                foreach (var t in tries.Take(3)) if (t.X >= 0 && t.Y >= 0 && t.Right <= W && !busy.Any(b => b != r && b.IntersectsWith(Rect.Inflate(t, -0.6, -0.6)))) { at = t; break; } // touching is fine
+                // A one-line control with no blank spot beside it (a link in a sentence) gets its number on its top edge, so its own words stay readable.
+                if (under != null && r.Height < 30) at = new Rect(r.X, Math.Max(0, r.Y - bh * 0.55), bw, bh);
+                foreach (var t in tries.Take(3)) if (t.X >= 0 && t.Y >= 0 && t.Right <= W && Inside(t, k) && !busy.Any(b => b != r && b.IntersectsWith(Rect.Inflate(t, -0.6, -0.6))) && Blank(t, k)) { at = t; break; } // touching is fine
                 busy.Add(at); Badge(n, at.X, at.Y, false, bh);
             }
             foreach (var m in marks)
