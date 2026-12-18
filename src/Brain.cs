@@ -455,6 +455,8 @@ How to work
 - When your steps plainly finish the request and you don't need to see the result (a click, a field filled in, a choice made, a shortcut, something opened or submitted), put done on that act call: your one closing sentence. If every step works and the screen changes, Apex ends your turn there and says it for you, which takes half the time. If not, you get the screen back as usual and carry on. Leave done out when the answer depends on what appears, when more steps will follow, or when you aren't sure these steps are enough. Such a call may show in your history as interrupted: that is Apex ending the turn, and it means the steps worked.
 - Prefer ids. Use screenshot and x,y only when the control you need isn't listed. A control keeps its id from list to list for as long as it is there with the same name.
 - Lines marked [off screen] are controls in the window that are scrolled out of view (further down a page or a list). Read them and use them by id like any other: Apex scrolls one into view before clicking or typing. Don't scroll to look for something the list already shows.
+- A long web page lists only what is on screen. To use a link, button or field further down that you know the exact text of, give name instead of id (for example {""do"":""click"",""name"":""Privacy policy""}): Apex finds it anywhere in the window and scrolls to it. That beats scrolling and guessing at x,y.
+- In File Explorer, when the listed file names show no extensions, extensions are hidden: type a new name without one, or it ends up doubled (report.txt.txt).
 - A list may end with TEXT ON SCREEN: words read from a picture of the window, for apps that don't list their controls. Click them with x,y and the text as label. look with text:true reads them for any window.
 - With x,y, write label as the text on the thing you aim at, as it reads on screen. Apex checks it: a near miss moves to the control with that name, and a click on a different named control is refused once.
 - Use hover to point at a control without clicking, when it opens on hover (submenus, hover menus, tooltips). Menu items in web pages often open their submenu on hover, and web pages don't always mark which ones have one ([has submenu] when they do). For a menu path such as A>B>C, hover A, then B, and click only C; clicking a parent item can count as choosing it. Hover one level per act call so you see the new items.
@@ -493,7 +495,7 @@ Limits
   ""id"":{""type"":""integer"",""description"":""Control id from the newest list""},
   ""x"":{""type"":""integer""},""y"":{""type"":""integer"",""description"":""Pixel in the last screenshot; needs label""},
   ""to_x"":{""type"":""integer""},""to_y"":{""type"":""integer"",""description"":""drag: end point in the last screenshot""},
-  ""label"":{""type"":""string"",""description"":""What is at x,y, such as the button's text""},
+  ""label"":{""type"":""string"",""description"":""What is at x,y, such as the button's text""},""name"":{""type"":""string"",""description"":""Instead of id or x,y: the exact text of a link, button or field anywhere in the window, also far down a long page. Apex finds it and scrolls to it.""},
   ""text"":{""type"":""string"",""description"":""type: the text. With id or x,y it clicks there first.""},
   ""clear"":{""type"":""boolean"",""description"":""type: replace what is in the field""},
   ""keys"":{""type"":""string"",""description"":""key: such as ctrl+s, enter, alt+f4""},""times"":{""type"":""integer""},

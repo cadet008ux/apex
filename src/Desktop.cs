@@ -198,33 +198,55 @@ namespace Apex
         static readonly ControlType[] Kinds = { ControlType.Button, ControlType.CheckBox, ControlType.ComboBox, ControlType.DataItem, ControlType.Document, ControlType.Edit,
             ControlType.HeaderItem, ControlType.Hyperlink, ControlType.ListItem, ControlType.MenuItem, ControlType.RadioButton, ControlType.Slider, ControlType.Spinner,
             ControlType.SplitButton, ControlType.TabItem, ControlType.Text, ControlType.TreeItem, ControlType.Image, ControlType.Custom };
-        public bool ListFar = true; const int FarMax = 80; readonly HashSet<int> farSlow = new HashSet<int>();
+        public bool ListFar = true; const int FarMax = 80, FarLimit = 400; readonly Dictionary<string, bool> farOk = new Dictionary<string, bool>();
         static string Role(ControlType c) { return c.ProgrammaticName.Replace("ControlType.", "").ToLowerInvariant(); }
 
         void Walk(AutomationElement root, StringBuilder o, Dictionary<int, Item> map, ref int id, ref int count)
         {
-            // Controls scrolled out of view are listed too (marked, and no more than FarMax of them), so the AI can read and
-            // use what is further down a page without scrolling about to find it. A window where that makes the reading slow
-            // goes back to what is on screen only.
+            // Controls scrolled out of view are listed too (marked, no more than FarMax), so the AI can read and use what is
+            // further down a page without scrolling about to find it. Not where there are a great many of them (a long web
+            // page): reading those takes seconds. They are counted first, which is quick, once for each window title.
             int hw = 0; try { hw = root.Current.NativeWindowHandle; } catch { }
-            bool far = ListFar && !farSlow.Contains(hw); int farCount = 0; bool farMore = false;
-            // A long web page (more than about five screens) has thousands of controls below the fold, and reading them all
-            // takes seconds, so there only what is on screen is listed.
-            if (far && Browsers.Contains(Native.ProcName(new IntPtr(hw))))
-            {
-                try
-                {
-                    var doc = root.FindFirst(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document), new PropertyCondition(AutomationElement.IsOffscreenProperty, false)));
-                    object sp; if (doc != null && doc.TryGetCurrentPattern(ScrollPattern.Pattern, out sp)) { var cur = ((ScrollPattern)sp).Current; if (cur.VerticallyScrollable && cur.VerticalViewSize < 20) far = false; }
-                }
-                catch (ElementNotAvailableException) { } catch (InvalidOperationException) { } catch (System.Runtime.InteropServices.COMException) { }
-            }
             Condition kinds = new OrCondition(Kinds.Select(k => (Condition)new PropertyCondition(AutomationElement.ControlTypeProperty, k)).ToArray());
+            string page = hw + "|" + (hw != 0 ? Native.Title(new IntPtr(hw)) : ""); bool far = ListFar, known; int farCount = 0; bool farMore = false;
+            if (far)
+            {
+                // A web page: how much of it is in view tells how long it is, at once. A page over about five screens has
+                // thousands of controls below the fold, and reading them takes seconds.
+                if (!farOk.TryGetValue(page, out known))
+                {
+                    known = true; string why = ""; int docs_ = 0; bool browser = Browsers.Contains(Native.ProcName(new IntPtr(hw))), small = false;
+                    if (browser)
+                    {
+                        try
+                        {
+                            var docs = root.FindAll(TreeScope.Descendants, new AndCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document), new PropertyCondition(AutomationElement.IsOffscreenProperty, false)));
+                            foreach (AutomationElement doc in docs)
+                            {
+                                // The page's own blocks give their full size, also the part below the fold.
+                                var dr = doc.Current.BoundingRectangle; double top = double.MaxValue, bottom = double.MinValue; var kc = new CacheRequest(); kc.Add(AutomationElement.BoundingRectangleProperty);
+                                AutomationElementCollection kids; using (kc.Activate()) kids = doc.FindAll(TreeScope.Children, Condition.TrueCondition);
+                                foreach (AutomationElement kid in kids) { var r = kid.Cached.BoundingRectangle; if (r.IsEmpty || double.IsInfinity(r.Y)) continue; top = Math.Min(top, r.Top); bottom = Math.Max(bottom, r.Bottom); }
+                                if (!dr.IsEmpty && dr.Height > 50 && bottom > top) { why += " tall:" + ((bottom - top) / dr.Height).ToString("0.0"); if (bottom - top > dr.Height * 5) known = false; }
+                                object sp; if (!doc.TryGetCurrentPattern(ScrollPattern.Pattern, out sp)) { why += " doc:no-scroll"; continue; }
+                                var cur = ((ScrollPattern)sp).Current; why += " doc:" + cur.VerticallyScrollable + "/" + cur.VerticalViewSize.ToString("0");
+                                if (cur.VerticallyScrollable && cur.VerticalViewSize < 20) known = false; else small = true;
+                            }
+                            docs_ = docs.Count;
+                        }
+                        catch (ElementNotAvailableException) { why += " gone"; } catch (InvalidOperationException) { why += " invalid"; } catch (System.Runtime.InteropServices.COMException) { why += " com"; }
+                        if (!small) known = false; // a browser that doesn't say how long the page is (Firefox): assume long
+                        if (!known && docs_ > 0) Log.Write("page size:" + why + " -> only what is on screen is listed");
+                    }
+                    if (known == false) { if (farOk.Count > 200) farOk.Clear(); farOk[page] = false; }
+                }
+                far = known;
+            }
             var cond = far ? kinds : new AndCondition(new PropertyCondition(AutomationElement.IsOffscreenProperty, false), kinds);
             AutomationElementCollection all; var cr = Cache(); if (far) cr.Add(AutomationElement.IsOffscreenProperty);
             var took = Stopwatch.StartNew();
             using (cr.Activate()) all = root.FindAll(TreeScope.Descendants, cond);
-            if (far && took.ElapsedMilliseconds > 600) { farSlow.Add(hw); Log.Write("reading off-screen controls took " + took.ElapsedMilliseconds + " ms for " + all.Count + ": this window is read on screen only from now on"); }
+            if (far && took.ElapsedMilliseconds > 600) { farOk[page] = false; Log.Write("reading off-screen controls took " + took.ElapsedMilliseconds + " ms for " + all.Count + ": this page is read on screen only from now on"); }
             string lastName = null; var lastBox = System.Windows.Rect.Empty;
             foreach (AutomationElement e in all)
             {
@@ -483,7 +505,7 @@ namespace Apex
                     var s = raw as Dictionary<string, object>; n++;
                     if (s == null) { o.AppendLine(n + ". FAILED: a step must be an object"); failed = true; break; }
                     string a = Json.Str(s, "do");
-                    try { Check(epoch); AimNote = null; Touched = null; string r = Step(a, s, epoch); FollowNewWindow(); bool unsure = r.Contains("before going on"); o.AppendLine(n + (unsure ? ". NOT SURE: " : ". ok ") + r + (AimNote != null ? " (" + AimNote + ")" : "")); Record(a, s); Log.Write("step " + a + (unsure ? " unsure " : " ok ") + Clip(Json.Text(s), 160)); if (Did != null && a != "wait") Did(Past(a, s, r)); if (unsure) { failed = true; break; } }
+                    try { Check(epoch); AimNote = null; Touched = null; ByName(s); string r = Step(a, s, epoch); FollowNewWindow(); bool unsure = r.Contains("before going on"); o.AppendLine(n + (unsure ? ". NOT SURE: " : ". ok ") + r + (AimNote != null ? " (" + AimNote + ")" : "")); Record(a, s); Log.Write("step " + a + (unsure ? " unsure " : " ok ") + Clip(Json.Text(s), 160)); if (Did != null && a != "wait") Did(Past(a, s, r)); if (unsure) { failed = true; break; } }
                     catch (OperationCanceledException) { Log.Write("step " + a + " stopped"); return o + (n + ". " + Stopped); }
                     catch (StepException e) { o.AppendLine(n + ". FAILED: " + e.Message); Log.Write("step " + a + " failed " + Clip(Json.Text(s), 160) + ": " + e.Message); failed = true; break; }
                     catch (ElementNotAvailableException) { o.AppendLine(n + ". FAILED: that control is gone. Use the new list below."); failed = true; break; }
@@ -951,6 +973,29 @@ namespace Apex
             }
             if (b.IsEmpty || double.IsInfinity(b.X)) throw new StepException("\"" + Clip(it.Name, 50) + "\" is no longer on screen.");
             it.Box = b; return new System.Drawing.Point((int)(b.X + b.Width / 2), (int)(b.Y + b.Height / 2));
+        }
+        static readonly ControlType[] Usable = { ControlType.Button, ControlType.Hyperlink, ControlType.MenuItem, ControlType.TabItem, ControlType.CheckBox, ControlType.RadioButton,
+            ControlType.ListItem, ControlType.TreeItem, ControlType.Edit, ControlType.ComboBox, ControlType.SplitButton, ControlType.DataItem };
+        // A step with name and no id or x,y: the control with exactly that name, wherever it is in the window (a long page
+        // lists only what is on screen). It gets an id, and the step goes on as if it had been given that id.
+        void ByName(Dictionary<string, object> s)
+        {
+            string name = Json.Str(s, "name").Trim(); if (name.Length == 0 || s.ContainsKey("id") || s.ContainsKey("x")) return;
+            IntPtr w = Target(); AutomationElement hit = null; bool off = false; int n = 0;
+            bool inTime = Slow.Ask(w, delegate
+            {
+                var cond = new AndCondition(new PropertyCondition(AutomationElement.NameProperty, name, PropertyConditionFlags.IgnoreCase),
+                    new OrCondition(Usable.Select(k => (Condition)new PropertyCondition(AutomationElement.ControlTypeProperty, k)).ToArray()));
+                var cr = Cache(); cr.Add(AutomationElement.IsOffscreenProperty); AutomationElementCollection all;
+                using (cr.Activate()) all = AutomationElement.FromHandle(w).FindAll(TreeScope.Descendants, cond);
+                n = all.Count;
+                foreach (AutomationElement e in all) { bool o = e.Cached.IsOffscreen; if (hit == null || (off && !o)) { hit = e; off = o; } if (!o) break; }
+            }, 3000, "finding a control by name");
+            if (!inTime) throw new StepException("This app is answering too slowly to look for \"" + Clip(name, 50) + "\". Use an id from the list, or x,y on a screenshot.");
+            if (hit == null) throw new StepException("No link, button or field is named exactly \"" + Clip(name, 50) + "\" in this window. Use the exact text, an id from the list, or x,y on a screenshot.");
+            var c = hit.Cached; int id = nextId++;
+            items[id] = new Item { El = hit, Role = Role(c.ControlType), Name = Clean(c.Name), Box = c.BoundingRectangle, Password = c.IsPassword, Far = off, Order = 100000 + id };
+            s["id"] = id; Log.Write("named \"" + Clip(name, 40) + "\": " + n + " found, " + (off ? "off screen" : "on screen") + ", id " + id);
         }
         Item Refind(Item old, int oldId)
         {

@@ -72,7 +72,7 @@ Each control keeps its number from one reading of the window to the next, so a n
 
 Longer tasks are quicker too, because the AI needs fewer rounds:
 
-- Controls that are scrolled out of view (further down a list, a form or a short page) are listed as well, marked "off screen". The AI can read them and click one straight away; Apex scrolls it into view first. Before, it had to scroll a bit, look, and scroll again. On a web page more than about five screens long, only what is on screen is listed, because reading the rest would take seconds.
+- Controls that are scrolled out of view (further down a list, a form or a short page) are listed as well, marked "off screen". The AI can read them and click one straight away; Apex scrolls it into view first. Before, it had to scroll a bit, look, and scroll again. On a web page more than about five screens long, and in Firefox (which doesn't say how long a page is), only what is on screen is listed, because reading the rest would take seconds. There the AI can still reach a link or button further down by its exact text, and Apex finds it and scrolls to it.
 - If a control was redrawn between two steps (a calendar after "previous month", a list after a filter), Apex finds it again by its name instead of failing the step.
 - If typed text doesn't show up in the field, the batch stops there, so a Submit or Enter after it isn't pressed on the wrong text.
 - Apex doesn't end the turn early when the AI clicked a spot on a picture (nothing confirms what it hit), or when a dialog or pop-up with buttons like OK and Cancel has just appeared. The AI looks at the result first.
