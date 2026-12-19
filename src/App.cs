@@ -56,7 +56,7 @@ namespace Apex
     {
         public static bool JustUpdated; // started by an update, in place of the old version
         public static bool Verbose;     // tests: extra detail in the log (--verbose)
-        public const string Version = "0.2.10"; // bump for each release; the release workflow checks the git tag matches
+        public const string Version = "0.2.11"; // bump for each release; the release workflow checks the git tag matches
         public static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
         [STAThread]
         static void Main(string[] args)
@@ -397,8 +397,10 @@ namespace Apex
             if (sight == Sight.Steps)
             {
                 if (!afterAct) return null;
-                string wn; byte[] win; try { win = pc.WindowView(out wn); } catch (Exception e) { Log.Write("vision: " + e.Message); win = null; }
-                if (win != null) l.Add(new Picture { Jpg = win, Label = "The window after your steps (x,y in steps are pixels in this image)" });
+                string wn = ""; byte[] win; try { win = pc.WindowView(out wn); } catch (Exception e) { Log.Write("vision: " + e.Message); win = null; }
+                if (win != null) l.Add(new Picture { Jpg = win, Label = pc.Zoomed ? "Part of the window after your steps, still zoomed in (" + wn + ")" : "The window after your steps (x,y in steps are pixels in this image)" });
+                string kn; byte[] kept = null; try { kept = pc.WatchView(out kn); } catch (Exception e) { Log.Write("vision: " + e.Message); kn = ""; }
+                if (kept != null) l.Add(new Picture { Jpg = kept, Label = kn });
                 return l;
             }
             if (sight == Sight.Live) l.AddRange(watch.ChangesSince(afterAct ? pc.LastRunStart : DateTime.UtcNow.AddSeconds(-20), afterAct ? 2 : 3));
@@ -594,6 +596,15 @@ namespace Apex
                         Thread.Sleep(50); var c = Json.Parse(File.ReadAllText(cf)) as Dictionary<string, object>; File.Delete(cf);
                         string say = Json.Str(c, "say"); if (say == "quit") break;
                         string title = Json.Str(c, "window"); pc.Pinned = Native.AppWindows().FirstOrDefault(h => Native.Title(h).Contains(title));
+                        // "steps" runs raw steps with no model, for a driver that does its own looking and deciding; "hide":1 takes the bar off the screen first.
+                        if (Json.Int(c, "hide", 0) == 1) Win.Dispatcher.Invoke((Action)HideBar);
+                        var raw = Json.Get(c, "steps") as System.Collections.IList;
+                        if (raw != null)
+                        {
+                            var sw0 = Stopwatch.StartNew(); pc.Claim(); pc.Snapshot(); string note0; pc.View(out note0); pc.Live = true; string r0 = pc.Run(raw); int cut0 = r0.IndexOf("SCREEN NOW");
+                            File.WriteAllText(Path.Combine(dir, "done.json"), Json.Text(Json.D("ms", sw0.ElapsedMilliseconds, "reply", (cut0 > 0 ? r0.Substring(0, cut0) : r0).Trim(), "found", pc.Pinned != IntPtr.Zero)));
+                            continue;
+                        }
                         if (Json.Int(c, "keep", 0) == 0) { Win.Dispatcher.Invoke((Action)NewConversation); Thread.Sleep(3000); } // keep:1 carries on in the same conversation, with numbers and marks left up
                         double cost0 = brain.Use.Total; brain.Use.LastTokens = 0; int inj0 = Native.Injected, bor0 = pc.BorrowCount;
                         var sw = Stopwatch.StartNew(); bool timedOut = false; int cap = Json.Int(c, "limit", 180000);
@@ -879,6 +890,54 @@ namespace Apex
                     Log.Write("TEST skills count=" + skills.Count + "\nNOTE:" + brain.More() + "\nTOOL: " + Desktop.Clip(Json.Text(good), 400) + "\nUNKNOWN: " + Json.Text(bad) +
                               "\nnever writes its own: " + Desktop.IsNever(@"notepad C:\Users\me\AppData\Local\Apex\skills\x\SKILL.md") + " " + Desktop.IsNever(@"C:\Users\me\AppData\Local\Apex-dev\skills") + ", other folders allowed: " + !Desktop.IsNever(@"C:\Users\me\Documents\skills\notes.md"));
                 }
+                else if (a[i] == "--rawtest") // clicks the four targets of demo\rawform.ps1, a window that hides the real pointer and draws its own
+                {
+                    pc.Claim(); pc.Live = true; IntPtr form = Native.AppWindows().FirstOrDefault(h => Native.Title(h).StartsWith("Apex raw pointer test")); if (form == IntPtr.Zero) { Log.Write("TEST raw pointer: start demo\\rawform.ps1 first"); continue; }
+                    Native.Focus(form); Thread.Sleep(400); var log = new System.Text.StringBuilder(); int before = Native.Injected;
+                    var spots = File.ReadAllLines(Path.Combine(Path.GetTempPath(), "apex-rawform.txt")).Select(l => l.Split(' ')).Where(p => p.Length == 3).ToList();
+                    foreach (string name in new[] { "A", "D", "B", "C", "A" })
+                    {
+                        var s = spots.First(p => p[0] == name); var sw = Stopwatch.StartNew(); string how;
+                        try { how = pc.TestPoint(new System.Drawing.Point(int.Parse(s[1]), int.Parse(s[2]))); } catch (StepException e) { how = "FAILED: " + e.Message; }
+                        Thread.Sleep(250); log.AppendLine(name + ": " + how + " | " + sw.ElapsedMilliseconds + " ms");
+                    }
+                    // Then aiming by hand, as the AI does when it zooms in: a small nudge and a press in place (still on A), and a
+                    // long nudge over to B and a press there.
+                    string nt; pc.View(out nt); var pa = spots.First(p => p[0] == "A"); var pb = spots.First(p => p[0] == "B");
+                    int across = (int)((int.Parse(pb[1]) - int.Parse(pa[1])) * pc.PictureScale);
+                    string steps = "[{\"do\":\"nudge\",\"dx\":20,\"dy\":10},{\"do\":\"click\",\"here\":true},{\"do\":\"nudge\",\"dx\":" + across + ",\"dy\":0},{\"do\":\"click\",\"here\":true}]";
+                    string rr = pc.Run((System.Collections.IList)Json.Parse("{\"s\":" + steps + "}")["s"]); int rc = rr.IndexOf("SCREEN NOW"); Thread.Sleep(250);
+                    log.AppendLine("nudge and press in place: " + (rc > 0 ? rr.Substring(0, rc) : rr).Trim().Replace("\n", " | "));
+                    Log.Write("TEST raw pointer\n" + log + "window now: " + Native.Title(form) + "\ninput events: " + (Native.Injected - before));
+                }
+                else if (a[i] == "--zoomtest") // on the "Apex hands test" window: zoom in on Add one, click it by x,y in the zoomed picture, nudge over to Night mode and press there, zoom back out
+                {
+                    i++; IntPtr hf = Native.AppWindows().FirstOrDefault(h => Native.Title(h).StartsWith("Apex hands test")); if (hf == IntPtr.Zero) { Log.Write("TEST zoom: start demo\\handsform.ps1 first"); continue; }
+                    Native.Focus(hf); Thread.Sleep(400); pc.Claim(); pc.Live = true; pc.Snapshot(); string note; pc.View(out note); var log = new System.Text.StringBuilder();
+                    Func<string, string> run = delegate(string st) { string r = pc.Run((System.Collections.IList)Json.Parse("{\"s\":" + st + "}")["s"]); int cut = r.IndexOf("SCREEN NOW"); return (cut > 0 ? r.Substring(0, cut) : r).Trim().Replace("\n", " | "); };
+                    Func<object, string> shot = delegate(object area)
+                    {
+                        var r = tools.Call("screenshot", Json.D("area", area)) as Dictionary<string, object>; var parts = Json.Get(r, "content") as object[];
+                        if (parts == null || parts.Length < 2) return Json.Text(r);
+                        if (((System.Collections.IList)area).Count > 0) File.WriteAllBytes(v, Convert.FromBase64String(Json.Str(parts[0] as Dictionary<string, object>, "data")));
+                        return Json.Str(parts[1] as Dictionary<string, object>, "text");
+                    };
+                    var whole = pc.ShotOf("Add one", 0, 0); log.AppendLine("Add one in the whole picture: " + whole[0] + "," + whole[1]);
+                    log.AppendLine("zoom: " + shot(new object[] { whole[0] - 90, whole[1] - 50, 180, 100 }));
+                    var z = pc.ShotOf("Add one", 0, 0); var n = pc.ShotOf("Night mode", 0, 0); log.AppendLine("Add one in the zoomed picture: " + z[0] + "," + z[1] + ", scale " + pc.PictureScale.ToString("0.##"));
+                    log.AppendLine("click by x,y in the zoomed picture: " + run("[{\"do\":\"click\",\"x\":" + z[0] + ",\"y\":" + z[1] + ",\"label\":\"Add one\"}]"));
+                    log.AppendLine("nudge to Night mode and press there: " + run("[{\"do\":\"nudge\",\"dx\":" + (n[0] - z[0]) + ",\"dy\":" + (n[1] - z[1]) + "},{\"do\":\"click\",\"here\":true,\"label\":\"Night mode\"}]"));
+                    Native.POINT cur; Native.GetCursorPos(out cur); var want = pc.CenterOf("Night mode"); log.AppendLine("pointer is " + Math.Abs(cur.X - want.X) + "," + Math.Abs(cur.Y - want.Y) + " px from the middle of Night mode");
+                    log.AppendLine("still zoomed after the steps: " + pc.Zoomed);
+                    log.AppendLine("zoom out: " + shot(new object[0]));
+                    // A part kept in view: the counter comes as a second picture with the screenshot and with the picture after steps.
+                    var cnt = pc.ShotOf("Add one", -130, 0); var wr = tools.Call("screenshot", Json.D("watch", new object[] { Math.Max(0, cnt[0] - 60), Math.Max(0, cnt[1] - 14), 120, 28 })) as Dictionary<string, object>;
+                    var wparts = Json.Get(wr, "content") as object[]; log.AppendLine("watch: the screenshot came with " + (wparts == null ? 0 : wparts.Length / 2) + " pictures" + (wparts != null && wparts.Length >= 4 ? "; " + Json.Str(wparts[3] as Dictionary<string, object>, "text") : ""));
+                    if (wparts != null && wparts.Length >= 4) File.WriteAllBytes(Path.ChangeExtension(v, null) + "-watch.jpg", Convert.FromBase64String(Json.Str(wparts[2] as Dictionary<string, object>, "data")));
+                    var after = Pictures(true); log.AppendLine("pictures after steps while watching: " + (after == null ? 0 : after.Count));
+                    tools.Call("screenshot", Json.D("watch", new object[0])); after = Pictures(true); log.AppendLine("pictures after steps once watching is off: " + (after == null ? 0 : after.Count));
+                    Log.Write("TEST zoom\n" + log + pc.Snapshot());
+                }
                 else if (a[i] == "--guidetest") // draws each kind of mark on the "Apex hands test" window, then numbers its controls and clicks one by number
                 {
                     i++; string dir = v; pc.Claim(); pc.Live = true; pc.Snapshot(); IntPtr form = pc.Target(); Native.RECT fr; Native.GetWindowRect(form, out fr);
@@ -935,6 +994,7 @@ namespace Apex
                 }
                 else if (a[i] == "--nofast") tools.FastDone = false;   // A/B: the model always gets the result back
                 else if (a[i] == "--verbose") Program.Verbose = true;
+                else if (a[i] == "--noraw") pc.OwnPointers = false;     // A/B: apps that draw their own pointer are left to the real one
                 else if (a[i] == "--fewpics") tools.FewPics = true;     // A/B: act results bring a picture only when the AI has a use for it
                 else if (a[i] == "--nosuggest") pc.Suggesting = false;  // A/B: type steps don't wait for suggestion lists, and pick is ignored
                 else if (a[i] == "--diffs") useDiffs = true;            // A/B: act results give only what changed when little did
