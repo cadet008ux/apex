@@ -43,7 +43,20 @@ namespace Apex
         [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
         [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
         [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
+        [DllImport("dwmapi.dll")] public static extern int DwmFlush(); // waits until what is on screen has been redrawn once
         [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int s);
+        [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r); [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
+        [DllImport("user32.dll")] static extern bool ClipCursor(ref RECT r); [DllImport("user32.dll", EntryPoint = "ClipCursor")] static extern bool ClipCursorNone(IntPtr none); [DllImport("user32.dll")] static extern bool GetClipCursor(out RECT r);
+        // Keeps the real pointer inside this part of the screen, and gives back what it was kept to before (for Unconfine).
+        public static RECT Confine(System.Drawing.Rectangle to) { RECT was; GetClipCursor(out was); var r = new RECT { L = to.Left, T = to.Top, R = to.Right, B = to.Bottom }; ClipCursor(ref r); return was; }
+        public static void Unconfine(RECT was)
+        {
+            // The whole desktop means it was free.
+            if (was.L <= GetSystemMetrics(76) && was.T <= GetSystemMetrics(77) && was.R >= GetSystemMetrics(76) + GetSystemMetrics(78) && was.B >= GetSystemMetrics(77) + GetSystemMetrics(79)) ClipCursorNone(IntPtr.Zero);
+            else ClipCursor(ref was);
+        }
+        // The inside of a window (no title bar or borders), in screen pixels. Empty when it can't be had.
+        public static System.Drawing.Rectangle Inside(IntPtr h) { RECT r; var p = new POINT(); if (!GetClientRect(h, out r) || !ClientToScreen(h, ref p)) return System.Drawing.Rectangle.Empty; return new System.Drawing.Rectangle(p.X, p.Y, r.R - r.L, r.B - r.T); }
 
         public static string Title(IntPtr h) { var s = new StringBuilder(400); GetWindowText(h, s, 400); return s.ToString(); }
         public static string Class(IntPtr h) { var s = new StringBuilder(200); GetClassName(h, s, 200); return s.ToString(); }
@@ -123,6 +136,21 @@ namespace Apex
             int ax = (int)Math.Round((x - l + 0.5) * 65536.0 / w), ay = (int)Math.Round((y - t + 0.5) * 65536.0 / h);
             Send(Mouse(0x0001 | 0x8000 | 0x4000, ax, ay, 0));
         }
+        // The mouse moved by this much, the way a real one reports it (a distance, not a place on the screen), in small
+        // steps about a thousand times a second. For apps that read the mouse's movement and draw their own pointer.
+        public static void MoveBy(int dx, int dy)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew(); double next = 0;
+            while (dx != 0 || dy != 0)
+            {
+                int sx = Math.Max(-8, Math.Min(8, dx)), sy = Math.Max(-8, Math.Min(8, dy)); Send(Mouse(0x0001, sx, sy, 0)); dx -= sx; dy -= sy;
+                next += 0.8; while (sw.Elapsed.TotalMilliseconds < next) Thread.SpinWait(40);
+            }
+        }
+        [StructLayout(LayoutKind.Sequential)] struct CURSORINFO { public int size, flags; public IntPtr cursor; public POINT at; }
+        [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO c);
+        // False when the app under the real pointer has hidden it (it draws its own, or wants none).
+        public static bool PointerShown() { var c = new CURSORINFO(); c.size = Marshal.SizeOf(typeof(CURSORINFO)); return !GetCursorInfo(ref c) || ((c.flags & 1) != 0 && c.cursor != IntPtr.Zero); }
         public static void Button(bool right, bool up) { Send(Mouse(right ? (up ? 0x10u : 0x08u) : (up ? 0x04u : 0x02u), 0, 0, 0)); }
         public static void Wheel(int amount, bool horizontal) { Send(Mouse(horizontal ? 0x1000u : 0x0800u, 0, 0, amount)); }
         public static void Char(char c)

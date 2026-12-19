@@ -29,6 +29,7 @@ namespace Apex
         // and never outside the window.
         System.Drawing.Bitmap under; System.Drawing.Rectangle within; int[] px; int pw, ph; // px: the picture's pixels, read once
         public System.Drawing.Rectangle Home; // for labels: the window being explained, which they stay inside
+        int shots; // tests (--verbose): the pictures are saved, numbered
         void Under(System.Drawing.Bitmap b) { if (under != null) under.Dispose(); under = b; px = null; }
         bool Pixels()
         {
@@ -69,7 +70,36 @@ namespace Apex
             foreach (int c in cols) if (c * 10 > h * 9) odd -= c;
             return Math.Max(0, odd) / (double)(w * h);
         }
-        const double Clear = 0.008; // a label may cover this much: a few specks, not a word
+        // For labels. How much is written or drawn under t in the picture: the share of its pixels that sit on an edge
+        // (they differ from the pixel above or to the left). 0 is flat, 1 is unknown or off the picture. An edge that runs
+        // right across (a sheet's grid line, the border between a title bar and what is under it) is not counted, so an
+        // empty sheet counts as clear. Unlike Clutter it needs no guess at the background, which goes wrong where two
+        // colours meet and then hides everything written there.
+        double Detail(Rect t, double k) { int n; return Detail(t, k, out n); }
+        double Detail(Rect t, double k, out int busy) // busy: how many such pixels
+        {
+            busy = 0; if (!Pixels()) return 0;
+            int x0 = (int)(t.X * k) + 1, y0 = (int)(t.Y * k) + 1, x1 = (int)(t.Right * k) - 1, y1 = (int)(t.Bottom * k) - 1;
+            if (x0 < 1 || y0 < 1 || x1 >= pw || y1 >= ph || x1 <= x0 || y1 <= y0) { busy = int.MaxValue; return 1; }
+            int w = x1 - x0 + 1, h = y1 - y0 + 1; var rows = new int[h]; var cols = new int[w]; var edge = new byte[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                int at = (y0 + y) * pw + x0;
+                for (int x = 0; x < w; x++)
+                {
+                    int p = px[at + x];
+                    if (Differs(p, px[at + x - pw])) { rows[y]++; edge[y * w + x] |= 1; }
+                    if (Differs(p, px[at + x - 1])) { cols[x]++; edge[y * w + x] |= 2; }
+                }
+            }
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+            {
+                int e = edge[y * w + x]; if (e == 0) continue;
+                if (((e & 1) != 0 && rows[y] * 10 < w * 8) || ((e & 2) != 0 && cols[x] * 10 < h * 8)) busy++;
+            }
+            return busy / (double)(w * h);
+        }
+        const int Clear = 20; // a label may cover this many such pixels and still count as on a clear place: a few specks, not a letter
         static bool Differs(int a, int b) { return Math.Abs((a >> 16 & 255) - (b >> 16 & 255)) + Math.Abs((a >> 8 & 255) - (b >> 8 & 255)) + Math.Abs((a & 255) - (b & 255)) > 36; }
         public bool Showing { get { return marks.Count > 0; } }
         public int Count { get { return marks.Count; } }
@@ -86,13 +116,19 @@ namespace Apex
             if (more == null || more.Count == 0) return;
             var scr = System.Windows.Forms.Screen.FromRectangle(more[0].Box).Bounds;
             if (!add || scr != screen) marks.Clear();
-            // Labels go where the screen is emptiest, so take its picture before anything is drawn (marks already up would be in it, so keep the one taken before them).
-            bool fresh = marks.Count == 0 || under == null || under.Width != scr.Width || under.Height != scr.Height;
-            if (fresh && !more.Any(m => m.Kind == "number"))
+            // Labels go where the screen is emptiest, so its picture is taken before anything is drawn. A new one for every
+            // mark: between two steps the app may have opened a tab or a menu, and labels placed by the old picture would
+            // sit on the new buttons. Marks already up are left out of pictures, except with --showmarks, where they are
+            // left out for this one moment.
+            if (!more.Any(m => m.Kind == "number"))
             {
                 Under(null); within = Home;
+                bool mine = Capturable && h != IntPtr.Zero && win.IsVisible && canvas.Children.Count > 0;
+                if (mine) { Native.SetWindowDisplayAffinity(h, 0x11); Native.DwmFlush(); Native.DwmFlush(); }
                 try { var b = new System.Drawing.Bitmap(scr.Width, scr.Height); using (var g = System.Drawing.Graphics.FromImage(b)) g.CopyFromScreen(scr.Location, System.Drawing.Point.Empty, scr.Size); Under(b); }
                 catch { Under(null); }
+                if (mine) Native.SetWindowDisplayAffinity(h, 0);
+                if (Program.Verbose && under != null) try { shots++; under.Save(System.IO.Path.Combine(Log.Dir, "guide-under-" + shots + ".png")); } catch { }
             }
             screen = scr; marks.AddRange(more);
             win.Show();
@@ -166,7 +202,7 @@ namespace Apex
                     tagAt = new Point(around.X + around.Width / 2, around.Bottom + 4);
                 }
                 busy.Add(around);
-                if (m.Step > 0) { Badge(m.Step.ToString(), around.X - 13, around.Y - 13, true); busy.Add(new Rect(around.X - 13, around.Y - 13, 26, 26)); }
+                if (m.Step > 0) { var disc = Corner(around, r, busy, k, W, H); Badge(m.Step.ToString(), disc.X, disc.Y, true); busy.Add(disc); }
                 if (m.Label.Length > 0) tags.Add(new KeyValuePair<GuideMark, Rect>(m, around));
             }
             // Labels go on last, each in the first free place beside its mark.
@@ -182,55 +218,84 @@ namespace Apex
             if (!big) { t.FontSize = h < 14 ? 9.5 : 10.5; t.Margin = new Thickness(0, -1, 0, 0); }
             Put(b, x, y);
         }
-        // at: where the label must go (an arrow's tail). Otherwise below the mark, then above, right or left of it: the first place
-        // that is on the screen and covers nothing else that is marked.
+        // Where a step's numbered disc goes: on the top left corner of its mark, or on another corner or the middle of a
+        // side when that is clearly emptier (a tab's left neighbour is often right under the top left corner).
+        Rect Corner(Rect around, Rect control, List<Rect> busy, double k, double W, double H)
+        {
+            double mx = around.X + around.Width / 2 - 13, my = around.Y + around.Height / 2 - 13;
+            var corners = new[] { new Rect(around.X - 13, around.Y - 13, 26, 26), new Rect(around.Right - 13, around.Y - 13, 26, 26), new Rect(around.X - 13, around.Bottom - 13, 26, 26), new Rect(around.Right - 13, around.Bottom - 13, 26, 26),
+                new Rect(mx, around.Y - 13, 26, 26), new Rect(around.X - 13, my, 26, 26), new Rect(around.Right - 13, my, 26, 26), new Rect(mx, around.Bottom - 13, 26, 26) }; // then the middle of each side
+            var pick = corners[0]; double least = 9;
+            for (int i = 0; i < corners.Length; i++)
+            {
+                var c = corners[i]; if (i > 0 && (c.X < 0 || c.Y < 0 || c.Right > W || c.Bottom > H)) continue;
+                // Only what lies outside the control counts: its own corner is under every one of them.
+                double out_ = 0; int n = 0;
+                foreach (var part in new[] { new Rect(c.X, c.Y, 13, 13), new Rect(c.X + 13, c.Y, 13, 13), new Rect(c.X, c.Y + 13, 13, 13), new Rect(c.X + 13, c.Y + 13, 13, 13) })
+                    if (!control.IntersectsWith(part)) { out_ += Detail(part, k); n++; }
+                double score = (n == 0 ? 0 : out_ / n) + (busy.Any(b => b != around && b.IntersectsWith(c)) ? 1 : 0);
+                if (score < least - (i == 0 ? 0 : 0.08)) { least = score; pick = c; }
+                if (i == 0 && score <= 0.03) break;
+            }
+            return pick;
+        }
+        const double Reach = 420;   // how far from its mark a label may go, to find a clear place
+        // at: where the label should go (an arrow's tail). Otherwise beside the mark (below, above, right, left), or the nearest
+        // place within reach that covers nothing on the screen and nothing else that is marked.
         void Tag(string label, Rect around, Point? at, Rect shaft, List<Rect> busy, double W, double H)
         {
             var t = new TextBlock { Text = label.Length > 60 ? label.Substring(0, 60) + "…" : label, Foreground = White, FontFamily = new FontFamily("Segoe UI"), FontSize = 14, FontWeight = FontWeights.SemiBold };
             var b = new Border { Background = Red, CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 3, 8, 4), Child = t };
             b.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); double w = b.DesiredSize.Width, hh = b.DesiredSize.Height;
-            double cx = around.X + around.Width / 2 - w / 2, cy = around.Y + around.Height / 2 - hh / 2;
-            var tries = new List<Rect>();
-            if (at != null) tries.Add(new Rect(at.Value.X - w / 2, at.Value.Y, w, hh));
-            tries.Add(new Rect(cx, around.Bottom + 4, w, hh)); tries.Add(new Rect(cx, around.Y - hh - 4, w, hh));
-            tries.Add(new Rect(around.Right + 6, cy, w, hh)); tries.Add(new Rect(around.X - w - 6, cy, w, hh));
-            tries.Add(new Rect(around.X, around.Bottom + 4, w, hh)); tries.Add(new Rect(around.Right - w, around.Y - hh - 4, w, hh));
+            double cx = around.X + around.Width / 2 - w / 2, cy = around.Y + around.Height / 2 - hh / 2, k = Scale();
             Func<Rect, Rect> onScreen = r => new Rect(Math.Max(2, Math.Min(W - w - 2, r.X)), Math.Max(2, Math.Min(H - hh - 2, r.Y)), w, hh);
-            // Further out, for when everything next to the mark is covered in buttons or text.
-            if (at == null) { tries.Add(new Rect(cx, around.Bottom + 4 + hh + 6, w, hh)); tries.Add(new Rect(cx, around.Y - 2 * hh - 10, w, hh)); tries.Add(new Rect(around.Right + 6, around.Bottom + 4, w, hh)); tries.Add(new Rect(around.X - w - 6, around.Y - hh - 4, w, hh)); }
-            // The first place that covers nothing marked and nothing on the screen; failing that, the one that covers least.
-            double k = Scale(); var pick = onScreen(tries[0]); double least = 2;
-            foreach (var r0 in tries)
+            Func<Rect, bool> free = r => !around.IntersectsWith(r) && !busy.Any(x => x != around && x != shaft && x.IntersectsWith(r));
+            var beside = new List<Rect>
             {
-                var r = onScreen(r0); if (at == null && (r != r0 || !Inside(r, k))) continue;
-                if (busy.Any(x => x != around && x != shaft && x.IntersectsWith(r)) || around.IntersectsWith(r)) continue;
-                double c = Clutter(Rect.Inflate(r, 3, 3), k); if (c < least - 0.05) { least = c; pick = r; } // a later place must be clearly emptier to win
-                if (c <= Clear || at != null) break; // an arrow's label stays at its tail
+                new Rect(cx, around.Bottom + 4, w, hh), new Rect(cx, around.Y - hh - 4, w, hh), new Rect(around.Right + 6, cy, w, hh), new Rect(around.X - w - 6, cy, w, hh),
+                new Rect(around.X, around.Bottom + 4, w, hh), new Rect(around.Right - w, around.Y - hh - 4, w, hh)
+            };
+            Rect pick;
+            if (at != null)
+            {
+                // An arrow's label stays at its tail, unless something marked is there.
+                pick = onScreen(new Rect(at.Value.X - w / 2, at.Value.Y, w, hh));
+                if (!free(pick)) foreach (var r0 in beside) { var r = onScreen(r0); if (free(r)) { pick = r; break; } }
             }
-            // Everything beside the mark has something on it (a sheet full of figures, a ribbon): move to the nearest clear place
-            // within reach and join the label to its mark with a thin line. An empty grid counts as clear.
-            if (at == null && least > Clear && Pixels())
+            else
             {
-                double best = 1e9; Rect found = Rect.Empty, zone = Rect.Inflate(around, 3, 3);
-                for (double dy = -230; dy <= 230; dy += hh / 2) for (double dx = -300; dx <= 300; dx += 20)
+                // Every place within reach, nearest first. Each is scored by how much of the screen it would cover and how
+                // far it is from its mark: a clear place beside the mark wins, then a clear place further off, and only
+                // when there is none of those, the place that covers least. An empty grid counts as clear.
+                var places = new List<KeyValuePair<double, Rect>>();
+                Func<Rect, double> gap = r => { double gx = Math.Max(0, Math.Max(around.X - r.Right, r.X - around.Right)), gy = Math.Max(0, Math.Max(around.Y - r.Bottom, r.Y - around.Bottom)); return Math.Sqrt(gx * gx + gy * gy); };
+                for (int i = 0; i < beside.Count; i++) places.Add(new KeyValuePair<double, Rect>(gap(beside[i]) + i * 0.5, beside[i])); // in this order when they are as good as each other
+                if (Pixels())
                 {
-                    var r = new Rect(cx + dx, cy + dy, w, hh); if (r.X < 2 || r.Y < 2 || r.Right > W - 2 || r.Bottom > H - 2 || zone.IntersectsWith(r)) continue;
-                    double gx = Math.Max(0, Math.Max(around.X - r.Right, r.X - around.Right)), gy = Math.Max(0, Math.Max(around.Y - r.Bottom, r.Y - around.Bottom)), d = Math.Sqrt(gx * gx + gy * gy);
-                    if (d >= best || d > 230 || !Inside(r, k) || busy.Any(x => x != around && x != shaft && x.IntersectsWith(Rect.Inflate(r, 3, 3)))) continue;
-                    if (Clutter(Rect.Inflate(r, 3, 3), k) <= Clear) { best = d; found = r; }
-                }
-                if (!found.IsEmpty) pick = found;
-            }
-            if (at == null) // away from its mark: a thin line joins them
-            {
-                {
-                    var from = new Point(Math.Max(pick.X + 6, Math.Min(pick.Right - 6, around.X + around.Width / 2)), Math.Max(pick.Y + 3, Math.Min(pick.Bottom - 3, around.Y + around.Height / 2)));
-                    var to = new Point(Math.Max(around.X, Math.Min(around.Right, from.X)), Math.Max(around.Y, Math.Min(around.Bottom, from.Y)));
-                    if ((to - from).Length > 10)
+                    var zone = Rect.Inflate(around, 3, 3);
+                    for (double dy = -Reach - hh; dy <= Reach + hh; dy += hh * 0.7) for (double dx = -Reach - w; dx <= Reach + w; dx += 22)
                     {
-                        Put(new Line { X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Stroke = White, StrokeThickness = 4.5 }, 0, 0);
-                        Put(new Line { X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Stroke = Red, StrokeThickness = 2.2 }, 0, 0);
+                        var r = new Rect(cx + dx, cy + dy, w, hh); if (zone.IntersectsWith(r)) continue;
+                        double d = gap(r); if (d <= Reach) places.Add(new KeyValuePair<double, Rect>(d + 8, r));
                     }
+                }
+                pick = onScreen(beside[0]); double best = 1e9; string why = "no place fits";
+                foreach (var p in places.OrderBy(x => x.Key))
+                {
+                    double far = p.Key / 500; if (far >= best) break; // nothing further out can do better
+                    var r = p.Value; if (r.X < 2 || r.Y < 2 || r.Right > W - 2 || r.Bottom > H - 2 || !Inside(Rect.Inflate(r, 4, 4), k) || !free(Rect.Inflate(r, 2, 2))) continue;
+                    int specks; double c = Detail(Rect.Inflate(r, 5, 4), k, out specks), score = c * 8 + far;
+                    if (score < best) { best = score; pick = r; why = "covers " + c.ToString("0.000") + ", " + (int)p.Key + " px away"; }
+                    if (specks <= Clear * k * k) break;
+                }
+                if (Program.Verbose) Log.Write("label \"" + label + "\": " + why + ", at " + (int)pick.X + "," + (int)pick.Y + " " + (int)w + "x" + (int)hh + (Pixels() ? "" : " (no picture)"));
+                // Away from its mark: a thin line joins them.
+                var from = new Point(Math.Max(pick.X + 6, Math.Min(pick.Right - 6, around.X + around.Width / 2)), Math.Max(pick.Y + 3, Math.Min(pick.Bottom - 3, around.Y + around.Height / 2)));
+                var to = new Point(Math.Max(around.X, Math.Min(around.Right, from.X)), Math.Max(around.Y, Math.Min(around.Bottom, from.Y)));
+                if ((to - from).Length > 18)
+                {
+                    Put(new Line { X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Stroke = White, StrokeThickness = 4.5 }, 0, 0);
+                    Put(new Line { X1 = from.X, Y1 = from.Y, X2 = to.X, Y2 = to.Y, Stroke = Red, StrokeThickness = 2.2 }, 0, 0);
                 }
             }
             busy.Add(pick); Put(b, pick.X, pick.Y);

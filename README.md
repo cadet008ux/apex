@@ -14,7 +14,7 @@ Excel, Word, PowerPoint, File Explorer, your browser, anything with buttons.
 [![User guide](https://img.shields.io/badge/Read-the%20guide-3a3a3a?style=for-the-badge)](docs/guide.md)
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
-![MiniWoB++ 93%](https://img.shields.io/badge/MiniWoB%2B%2B-93%25-2ea44f)
+![MiniWoB++ 95%](https://img.shields.io/badge/MiniWoB%2B%2B-95%25-2ea44f)
 ![Runs on Claude](https://img.shields.io/badge/runs%20on-Claude-d97757)
 ![MIT license](https://img.shields.io/badge/license-MIT-blue)
 
@@ -74,10 +74,12 @@ Excel, Word, PowerPoint, File Explorer, your browser, anything with buttons.
 
 | Result | What it means |
 |---|---|
-| **54 / 58** | MiniWoB++ web tasks passed (93%), the benchmark agent papers report on |
+| **55 / 58** | MiniWoB++ web tasks passed (95%) in the latest full run, the benchmark agent papers report on. The last four full runs scored 55 to 57 |
+| **3.0 s** | median time for one of those tasks, at about 2 cents each |
+| **7–12 s** | to fill in a flight search form, pick the airports from their suggestion lists and book the cheapest flight |
 | **~0.25 s** | for quick commands that skip the AI |
 | **0 ms** | wait for your speech to become text after you stop talking: transcription starts during your pause |
-| **0.6 s** | to replay a saved three-step routine, with no AI and no cost |
+| **0.7 s** | to replay a saved three-step routine, with no AI and no cost |
 | **$0.03** | to win a full game of 2048 |
 
 Full methodology in [docs/benchmarks.md](docs/benchmarks.md).

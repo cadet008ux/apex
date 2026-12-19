@@ -94,7 +94,7 @@ namespace Apex
         public Lessons Lessons; public Skills Skills; public Func<string> AppName;
         int still, repeat, nudges; string lastSteps;
         bool quietEnd, held; // the last act did something but changed nothing; a "done" after it was already held once
-        public void NewCommand() { still = repeat = nudges = 0; lastSteps = null; quietEnd = held = false; acts = unseen = 0; byEye = false; DropFeeds(); }
+        public void NewCommand() { still = repeat = nudges = 0; lastSteps = null; quietEnd = held = false; acts = unseen = 0; byEye = false; pc.ClearZoom(); DropFeeds(); }
         // A/B (--fewpics): an act result brings its picture only when the AI has a use for it. Off by default.
         public bool FewPics; int acts, unseen; bool byEye;
         // The picture goes with the first result of a command, whenever the AI is working from pictures (x,y steps, a
@@ -173,8 +173,10 @@ namespace Apex
                 if (name == "point") return Text(pc.Point(a), false);
                 if (name == "screenshot")
                 {
-                    string n; var j = pc.Screenshot(out n, Json.Bool(a, "marks"));
-                    return Json.D("content", new object[] { Json.D("type", "image", "data", Convert.ToBase64String(j), "mimeType", "image/jpeg"), Json.D("type", "text", "text", n) });
+                    string n; var j = pc.Screenshot(out n, Json.Bool(a, "marks"), a.ContainsKey("area") ? (Json.Get(a, "area") as IList ?? new object[0]) : null, a.ContainsKey("watch") ? (Json.Get(a, "watch") as IList ?? new object[0]) : null);
+                    var parts = new List<object> { Json.D("type", "image", "data", Convert.ToBase64String(j), "mimeType", "image/jpeg"), Json.D("type", "text", "text", n) };
+                    string wn; var wj = pc.WatchView(out wn); if (wj != null) { parts.Add(Json.D("type", "image", "data", Convert.ToBase64String(wj), "mimeType", "image/jpeg")); parts.Add(Json.D("type", "text", "text", wn)); }
+                    return Json.D("content", parts.ToArray());
                 }
                 if (name == "lesson")
                 {
@@ -474,6 +476,9 @@ How to work
 - Use hover to point at a control without clicking, when it opens on hover (submenus, hover menus, tooltips). Menu items in web pages often open their submenu on hover, and web pages don't always mark which ones have one ([has submenu] when they do). For a menu path such as A>B>C, hover A, then B, and click only C; clicking a parent item can count as choosing it. Hover one level per act call so you see the new items.
 - In a calculator or other on-screen keypad, enter numbers and operators with one type step and no id, such as text ""37*48="". Apex presses the matching buttons itself. Don't click digit buttons by id: it is easy to hit the one next to it.
 - To press the same control several times (a calendar's Next arrow, a + button, a stepper), give times on one click step. Apex finds the control again each time, also when the page redraws it.
+- Some apps hide the real pointer and draw one of their own, moved by how far the mouse travels (many games, emulators, some remote-desktop windows). Apex notices, steers that pointer onto your x,y by watching the screen, and says so in the result. It takes about a second a click and needs the screen fairly still, so use such an app's keyboard shortcuts where it has them.
+- When what you need is small in the picture (a figure in a game, a map, a drawing, a dense toolbar), zoom in: screenshot with area:[x,y,width,height]. Pictures stay zoomed in on that part after your steps, and x,y then mean pixels in the zoomed picture; screenshot with area:[] goes back to the whole window. Zoom in before you aim at something only a few pixels across. When one part of the window tells you how things stand (a status bar, a message log, a score, a turn marker), keep it in view with watch:[x,y,width,height], given in a picture of the whole window: it then comes as a second picture every time, also while you are zoomed in elsewhere. Read it before each batch of steps.
+- To aim finely, {do:nudge,dx,dy} moves the pointer that many picture pixels from where it is, and a click, doubleclick or rightclick with here:true presses where the pointer already is. In an app that draws its own pointer, when a click by x,y fails to steer it or lands a little off: zoom in on that pointer, nudge it onto the target, look at the picture to check, then click with here:true.
 - Prefer keyboard shortcuts and direct addresses over hunting through menus. Use open for apps and web addresses.
 - When the request says HANDS: own, you work in the background with your own cursor while the user keeps using their mouse and keyboard. ACTIVE WINDOW is the window you work in, even when it is behind theirs. focus switches your window without bringing it forward; add show:true only when the user wants to see it. Prefer ids: clicking and typing by id stays in the background, while x,y, drags, shortcuts with ctrl or alt, and some apps need the real mouse for a moment.
 - Give steps a short 'why' when it helps the user follow along, such as 'Opening the budget sheet'.
@@ -504,17 +509,19 @@ Limits
         public const string Tools = @"{""tools"":[
 {""name"":""act"",""description"":""Do one or more steps on the PC in order, then return the updated screen. Put every predictable step in one call. Stops at the first failure."",
  ""inputSchema"":{""type"":""object"",""properties"":{""steps"":{""type"":""array"",""items"":{""type"":""object"",""properties"":{
-  ""do"":{""type"":""string"",""enum"":[""open"",""focus"",""click"",""doubleclick"",""rightclick"",""hover"",""type"",""key"",""scroll"",""drag"",""wait"",""play2048""]},
+  ""do"":{""type"":""string"",""enum"":[""open"",""focus"",""click"",""doubleclick"",""rightclick"",""hover"",""nudge"",""type"",""key"",""scroll"",""drag"",""wait"",""play2048""]},
   ""target"":{""type"":""string"",""description"":""open: installed app name or https address. focus: part of an open window's title.""},
   ""show"":{""type"":""boolean"",""description"":""focus: also bring the window to the front for the user""},
   ""id"":{""type"":""integer"",""description"":""Control id from the newest list""},
   ""x"":{""type"":""integer""},""y"":{""type"":""integer"",""description"":""Pixel in the last screenshot; needs label""},
+  ""here"":{""type"":""boolean"",""description"":""click, doubleclick, rightclick: press where the pointer already is, without moving it. No id or x,y.""},
+  ""dx"":{""type"":""integer""},""dy"":{""type"":""integer"",""description"":""nudge: how far to move the pointer from where it is, in pixels of the newest picture (right and down are positive)""},
   ""to_x"":{""type"":""integer""},""to_y"":{""type"":""integer"",""description"":""drag: end point in the last screenshot""},
   ""label"":{""type"":""string"",""description"":""What is at x,y, such as the button's text""},""name"":{""type"":""string"",""description"":""Instead of id or x,y: the exact text of a link, button or field anywhere in the window, also far down a long page. Apex finds it and scrolls to it.""},
   ""text"":{""type"":""string"",""description"":""type: the text. With id or x,y it clicks there first.""},
   ""clear"":{""type"":""boolean"",""description"":""type: replace what is in the field""},
   ""pick"":{""type"":""string"",""description"":""type: for a field that suggests entries as you type, the suggestion to choose once the list opens (its text, or part of it)""},
-  ""keys"":{""type"":""string"",""description"":""key: such as ctrl+s, enter, alt+f4""},""times"":{""type"":""integer"",""description"":""key, click: how many times (a calendar's Next arrow, a + button)""},
+  ""keys"":{""type"":""string"",""description"":""key: such as ctrl+s, enter, alt+f4""},""times"":{""type"":""integer"",""description"":""key, click: how many times (a calendar's Next arrow, a + button). At most 50 for key, 100 for click""},
   ""direction"":{""type"":""string"",""enum"":[""up"",""down"",""left"",""right""]},""amount"":{""type"":""integer"",""description"":""scroll: wheel clicks""},
   ""ms"":{""type"":""integer""},
   ""moves"":{""type"":""integer"",""description"":""play2048: most moves to make (default 5000)""},""keep_going"":{""type"":""boolean"",""description"":""play2048: go on past the 2048 tile until the game is over""},
@@ -522,7 +529,7 @@ Limits
   ""confirm"":{""type"":""boolean"",""description"":""true if the step sends, deletes, pays, posts or can't be undone. In Auto mode, not for sends or submits the user asked for.""}},""required"":[""do""]}},
   ""done"":{""type"":""string"",""description"":""Only when these steps finish the request and you don't need to see the result: your one closing sentence for the user. Apex ends your turn with it if every step works.""}},""required"":[""steps""]}},
 {""name"":""look"",""description"":""Read the active window's controls again without doing anything. text:true also reads the words in a picture of the window (OCR, on this PC) with x,y to click them: for games, canvases, pictures and remote screens, cheaper than a screenshot."",""inputSchema"":{""type"":""object"",""properties"":{""text"":{""type"":""boolean""}}}},
-{""name"":""screenshot"",""description"":""See the screen as an image. Slower than the control list; use it for charts, canvases and unlabelled controls. marks:true draws each listed control's id on the image, for telling look-alike controls apart (icon buttons, grids, toolbars) and then clicking by id."",""inputSchema"":{""type"":""object"",""properties"":{""marks"":{""type"":""boolean""}}}},
+{""name"":""screenshot"",""description"":""See the screen as an image. Slower than the control list; use it for charts, canvases and unlabelled controls. marks:true draws each listed control's id on the image, for telling look-alike controls apart (icon buttons, grids, toolbars) and then clicking by id. area:[x,y,width,height] zooms in on that part of the newest picture, enlarged up to 8 times, for things too small to make out or aim at; pictures then stay zoomed in there, with x,y meaning pixels in the zoomed picture, until area:[] brings back the whole window. watch:[x,y,width,height] keeps that part of the newest picture in view: it comes as a second picture with every picture from then on (a status bar, a message log, a score), until watch:[]."",""inputSchema"":{""type"":""object"",""properties"":{""marks"":{""type"":""boolean""},""area"":{""type"":""array"",""items"":{""type"":""integer""}},""watch"":{""type"":""array"",""items"":{""type"":""integer""}}}}},
 {""name"":""point"",""description"":""Draw on the screen to show the user where something is, without clicking: a labelled box (default), circle, arrow or highlight. For a how-to with several steps, call it once per step with step 1, 2, 3 and keep:true, so they all stay on screen."",""inputSchema"":{""type"":""object"",""properties"":{""id"":{""type"":""integer""},""x"":{""type"":""integer""},""y"":{""type"":""integer""},""label"":{""type"":""string"",""description"":""A few words shown beside it""},""shape"":{""type"":""string"",""enum"":[""box"",""circle"",""arrow"",""highlight""],""description"":""arrow or circle for small things, highlight for an area""},""step"":{""type"":""integer"",""description"":""A number shown on it""},""keep"":{""type"":""boolean"",""description"":""Leave the earlier marks on screen too""}},""required"":[""label""]}},
 {""name"":""skill"",""description"":""Read one of the user's SKILLS by name: their own instructions for a kind of task. Call it before starting a task a skill covers."",""inputSchema"":{""type"":""object"",""properties"":{""name"":{""type"":""string""}},""required"":[""name""]}},
 {""name"":""lesson"",""description"":""Save one short lesson about an app for future sessions, such as a shortcut that works there or a control that ignores clicks. It comes back with later requests while you work in that app."",""inputSchema"":{""type"":""object"",""properties"":{""text"":{""type"":""string"",""description"":""One sentence""},""app"":{""type"":""string"",""description"":""Process name, such as chrome or excel. Leave out for the active window's app. any: a preference of the user's that holds in every app.""}},""required"":[""text""]}}
